@@ -502,7 +502,11 @@ func GoEventhdlrFree(scip *C.SCIP, eventhdlr *C.SCIP_EVENTHDLR) (ret C.SCIP_RETC
 func GoEventhdlrExitsol(scip *C.SCIP, eventhdlr *C.SCIP_EVENTHDLR) (ret C.SCIP_RETCODE) {
 	ret = C.SCIP_ERROR
 	defer catchPanic(scip, "eventhdlr", uintptr(C.scipgo_eventhdlrId(eventhdlr)))
-	ret = dropHandlerCatches(scip, eventhdlr)
+	// SCIPisInRestart is true throughout freeSolve(scip, TRUE). Drop row
+	// catches before the LP and cutpool are reset; keep variable catches
+	// so they still fire after the restart. The final EXITSOL of
+	// FreeTransform drops every remaining catch.
+	ret = dropHandlerCatches(scip, eventhdlr, C.SCIPisInRestart(scip) != 0)
 	return
 }
 

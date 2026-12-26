@@ -71,7 +71,8 @@ lifetime.
 
 **Things scipgo adds** that have no russcip counterpart: per-variable and
 per-row event catches (`CatchVarEvent`, `CatchRowEvent` and the matching
-`Drop*` methods) with automatic drop at the end of the solve; Go
+`Drop*` methods); variable catches survive an internal restart, and
+remaining catches are dropped at the end of the solve; Go
 propagators (`Propagator`, `NewPropagator`), Go presolvers (`Presolver`,
 `NewPresolver`) and `TightenVarLb` / `TightenVarUb`;
 `Interrupt`,

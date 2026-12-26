@@ -352,3 +352,112 @@ func TestCopyableHandlerRetainedCatchesConcurrent(t *testing.T) {
 		t.Fatalf("concurrent solve with retained catches: %v", err)
 	}
 }
+
+// restartCatchHdlr follows the documented !caught pattern: it subscribes
+// to every transformed variable on the first node event and never
+// re-registers. After an internal SCIP restart it records whether bound
+// events still arrive and whether DropVarEvent still finds the catch.
+type restartCatchHdlr struct {
+	caught           bool
+	boundBefore      int
+	boundAfter       int
+	sawRestart       bool
+	dropAfterRestart error
+	droppedAfter     bool
+	caughtRows       int
+	rowEventsAfter   int
+}
+
+func (h *restartCatchHdlr) GetEventMask() EventMask {
+	return EventMaskNodeFocused | EventMaskLpSolved
+}
+
+func (h *restartCatchHdlr) Execute(model Model, hdlr EventhdlrPlugin, event Event) {
+	if nRestarts(model) > 0 {
+		h.sawRestart = true
+	}
+	switch {
+	case event.EventType().Matches(EventMaskBoundTightened):
+		if h.sawRestart {
+			h.boundAfter++
+		} else {
+			h.boundBefore++
+		}
+	case event.EventType().Matches(EventMaskRowChanged):
+		if h.sawRestart {
+			h.rowEventsAfter++
+		}
+	case event.EventType().Matches(EventMaskLpSolved):
+		for _, v := range model.Vars() {
+			col, ok := v.Col()
+			if !ok {
+				continue
+			}
+			for _, r := range col.Rows() {
+				if err := hdlr.TryCatchRowEvent(r, EventMaskRowChanged); err == nil {
+					h.caughtRows++
+				}
+			}
+		}
+	case event.EventType().Matches(EventMaskNodeFocused):
+		if h.sawRestart && h.caught && !h.droppedAfter {
+			vars := model.Vars()
+			if len(vars) > 0 {
+				h.dropAfterRestart = hdlr.TryDropVarEvent(vars[0], EventMaskBoundTightened)
+				h.droppedAfter = true
+			}
+			return
+		}
+		if h.caught {
+			return
+		}
+		h.caught = true
+		for _, v := range model.Vars() {
+			hdlr.CatchVarEvent(v, EventMaskBoundTightened)
+		}
+	}
+}
+
+func TestVarCatchesSurviveInternalRestart(t *testing.T) {
+	h := &restartCatchHdlr{}
+	model := testModel(t).HideOutput().IncludeDefaultPlugins()
+	model = mustRead(t, model, testFile("p0201.mps"))
+	model, err := model.SetIntParam("conflict/restartnum", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err = model.SetIntParam("limits/restarts", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model.Add(NewEventhdlr(h).Name("restartcatch"))
+	if _, err := model.TrySolve(); err != nil {
+		t.Fatalf("solve with catches across restart: %v", err)
+	}
+	if nRestarts(model) == 0 {
+		t.Fatal("expected at least one internal restart")
+	}
+	if !h.caught {
+		t.Fatal("handler never caught variable events")
+	}
+	if !h.sawRestart {
+		t.Fatal("handler never observed a callback after the restart")
+	}
+	if h.boundAfter < 1 {
+		t.Fatalf("got %d bound events after restart, want at least one without re-registering", h.boundAfter)
+	}
+	if !h.droppedAfter {
+		t.Fatal("handler never attempted DropVarEvent after the restart")
+	}
+	if h.dropAfterRestart != nil {
+		t.Fatalf("DropVarEvent after restart: %v", h.dropAfterRestart)
+	}
+	if h.caughtRows == 0 {
+		t.Fatal("handler never caught a row event")
+	}
+
+	model = model.FreeTransform()
+	if _, err := model.TrySolve(); err != nil {
+		t.Fatalf("second solve after FreeTransform: %v", err)
+	}
+}

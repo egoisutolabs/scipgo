@@ -58,7 +58,9 @@ func newCatchSet(scip *C.SCIP) *catchSet {
 
 // eventCatches tracks per-handler catches so EXITSOL can drop them and
 // EVENTDELETE can forget objects SCIP freed first. Concurrent workers each
-// have their own handler pointer, but they share this map.
+// have their own handler pointer, but they share this map. Variable catches
+// survive an internal restart: SCIP keeps transformed variables and their
+// event filters across freeSolve(scip, TRUE).
 var eventCatches = struct {
 	sync.Mutex
 	next  uintptr
@@ -187,11 +189,20 @@ func clearCatchesOf(scip *C.SCIP) {
 	}
 }
 
-// dropHandlerCatches drops every outstanding catch of hdlr through SCIP and
-// clears the table. Called from EVENTEXITSOL while the objects are still
-// valid: plugin EXITSOL runs before SCIPlpReset and SCIPcutpoolClear.
-func dropHandlerCatches(scip *C.SCIP, hdlr *C.SCIP_EVENTHDLR) C.SCIP_RETCODE {
+// dropHandlerCatches drops outstanding catches of hdlr through SCIP.
+// Called from EVENTEXITSOL while the objects are still valid: plugin
+// EXITSOL runs before SCIPlpReset and SCIPcutpoolClear.
+//
+// rowsOnly is set for an internal restart. SCIP 10's restart loop calls
+// freeSolve(scip, TRUE), which runs EXITSOL and then resets the LP and
+// cutpool, freeing rows. Transformed variables and their event filters
+// survive that restart, so variable catches stay installed and the
+// documented !caught subscription pattern keeps receiving events.
+func dropHandlerCatches(scip *C.SCIP, hdlr *C.SCIP_EVENTHDLR, rowsOnly bool) C.SCIP_RETCODE {
 	for _, e := range snapshotCatches(hdlr) {
+		if rowsOnly && e.kind != catchRow {
+			continue
+		}
 		data := C.scipgo_eventdataFromToken(C.uintptr_t(e.token))
 		var rc C.SCIP_RETCODE
 		switch e.kind {
@@ -205,6 +216,8 @@ func dropHandlerCatches(scip *C.SCIP, hdlr *C.SCIP_EVENTHDLR) C.SCIP_RETCODE {
 		}
 		forgetCatch(e.token)
 	}
-	clearHandlerCatches(hdlr)
+	if !rowsOnly {
+		clearHandlerCatches(hdlr)
+	}
 	return C.SCIP_OKAY
 }

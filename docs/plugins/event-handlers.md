@@ -105,10 +105,17 @@ The mask must contain only the matching per-object bits (`EventMaskVarChanged`
 for variables, `EventMaskRowChanged` for rows). The call is permitted from
 `Transforming` through `FreeTrans`.
 
-The binding records every catch and drops whatever is still outstanding
-when the solve exits, so `FreeTransform` stays valid even if the handler
-never unsubscribes. If SCIP frees the variable or row first, the binding
-forgets that catch and does not drop it against freed memory.
+The binding records every catch. Variable catches survive an internal
+SCIP restart during the same `Solve` call, so a handler that subscribed
+once with the `!h.caught` pattern keeps receiving bound and other
+per-variable events after the restart, and `DropVarEvent` still finds
+the catch. Row catches are dropped at every solve exit, including a
+restart, because SCIP then resets the LP and the cut pool. Remaining
+catches are dropped when the solve finally exits, so `FreeTransform`
+stays valid even if the handler never unsubscribes. If SCIP frees the
+variable or row first, the binding forgets that catch and does not drop
+it against freed memory. After a restart, catch rows again if the
+handler still needs their events.
 
 A handler that implements `Copyable` is copied into sub-SCIPs without its
 catches. The copy re-catches from its own first global callback, using the

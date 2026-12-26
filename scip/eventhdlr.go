@@ -162,8 +162,9 @@ func (e Event) Row() (Row, bool) {
 // TryCatchVarEvent delivers events in mask for the transformed variable v to
 // this handler. mask must contain only per-variable bits
 // (EventMaskVarChanged, including EventMaskVarDeleted and
-// EventMaskImplTypeChanged). The binding drops every outstanding catch at
-// the end of the solve.
+// EventMaskImplTypeChanged). The catch survives an internal SCIP restart
+// during the same Solve call. The binding drops every outstanding variable
+// catch when the solve finally exits.
 func (h EventhdlrPlugin) TryCatchVarEvent(v Variable, mask EventMask) error {
 	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := h.checkCatchReady("CatchVarEvent"); err != nil {
@@ -223,7 +224,8 @@ func (h EventhdlrPlugin) DropVarEvent(v Variable, mask EventMask) {
 
 // TryCatchRowEvent delivers events in mask for row r to this handler. mask
 // must contain only per-row bits (EventMaskRowChanged). The binding drops
-// every outstanding catch at the end of the solve, and forgets a catch
+// every outstanding row catch when the solve exits, including at an
+// internal restart before SCIP frees the LP rows, and forgets a catch
 // whose row SCIP frees earlier.
 func (h EventhdlrPlugin) TryCatchRowEvent(r Row, mask EventMask) error {
 	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
