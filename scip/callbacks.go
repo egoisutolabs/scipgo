@@ -525,8 +525,14 @@ func GoEventhdlrDelete(scip *C.SCIP, eventhdlr *C.SCIP_EVENTHDLR, eventdata **C.
 func GoEventhdlrCopy(scip *C.SCIP, eventhdlr *C.SCIP_EVENTHDLR) (ret C.SCIP_RETCODE) {
 	ret = C.SCIP_ERROR
 	defer catchPanic(scip, "eventhdlr", uintptr(C.scipgo_eventhdlrId(eventhdlr)))
-	eh, ok := pluginCopy[Eventhdlr](scip, uintptr(C.scipgo_eventhdlrId(eventhdlr)))
+	id := uintptr(C.scipgo_eventhdlrId(eventhdlr))
+	eh, ok := pluginCopy[Eventhdlr](scip, id)
 	if !ok {
+		return
+	}
+	if stray := strayGlobalEventBits(eh.GetEventMask()); stray != 0 {
+		stashPanic(scip, pluginLabel("eventhdlr", id), nonGlobalEventMaskDetail(stray))
+		ret = C.SCIP_INVALIDDATA
 		return
 	}
 	// SCIP keeps no getter for an event handler's description.
@@ -541,11 +547,18 @@ func GoEventhdlrCopy(scip *C.SCIP, eventhdlr *C.SCIP_EVENTHDLR) (ret C.SCIP_RETC
 func GoEventhdlrInit(scip *C.SCIP, eventhdlr *C.SCIP_EVENTHDLR) (ret C.SCIP_RETCODE) {
 	ret = C.SCIP_ERROR
 	defer catchPanic(scip, "eventhdlr", uintptr(C.scipgo_eventhdlrId(eventhdlr)))
-	hdlr, _, ok := pluginAs[Eventhdlr](scip, uintptr(C.scipgo_eventhdlrId(eventhdlr)))
+	id := uintptr(C.scipgo_eventhdlrId(eventhdlr))
+	hdlr, _, ok := pluginAs[Eventhdlr](scip, id)
 	if !ok {
 		return
 	}
-	ret = C.SCIPcatchEvent(scip, C.SCIP_EVENTTYPE(hdlr.GetEventMask()), eventhdlr, nil, nil)
+	mask := hdlr.GetEventMask()
+	if stray := strayGlobalEventBits(mask); stray != 0 {
+		stashPanic(scip, pluginLabel("eventhdlr", id), nonGlobalEventMaskDetail(stray))
+		ret = C.SCIP_INVALIDDATA
+		return
+	}
+	ret = C.SCIPcatchEvent(scip, C.SCIP_EVENTTYPE(mask), eventhdlr, nil, nil)
 	return
 }
 
