@@ -136,11 +136,22 @@ A `Col` is a variable's column in the LP, reached with `Variable.Col`:
 | `IsIntegral`, `IsRemovable` | Flags |
 
 Rows, columns and nodes exist only inside the solve, and not necessarily
-for all of it: SCIP frees a node once it has been processed and releases a
-row once it has left the LP and the cut pool. The binding detects the end
-of the transformed problem (a handle used after `FreeTransform` reports an
-error) but not those earlier releases, so keep a `Node` or `Row` handle
-only while SCIP still exposes it, during the callback that obtained it or
-while the tree and LP accessors list it, and store `Node.Number()` or the
-row's name for later reference. After the solve ends but before
-`FreeTransform`, the LP data is still there for statistics.
+for all of it. SCIP releases a row once it has left the LP and the cut
+pool; the binding does not detect that earlier release, so keep a `Row`
+handle only while SCIP still exposes it and store the row's name for later
+reference.
+
+A `Node` is different: the binding watches SCIP's `NODEDELETE` event and
+marks the handle dead when SCIP is about to free the node. Every `Node`
+method, and every `Model` method that takes a `Node`, then reports
+`RetcodeInvalidCall` with detail `node was deleted` instead of reading
+freed memory. Processing a node does not by itself delete it: an inner
+node stays live while it remains in the tree, and after a solve that
+stops on a limit the open nodes and their ancestors are still usable.
+A completed solve, a cut-off leaf, a finished subtree and a restart all
+delete nodes, and the suite observes `NODEDELETE` for those cases.
+`FreeTransform` also tears the tree down; handles from that transform
+are already dead by generation, and the tombstone table is purged.
+`Node.Number()` remains the stable key for anything you need after the
+node is gone. After the solve ends but before `FreeTransform`, the LP
+data is still there for statistics.

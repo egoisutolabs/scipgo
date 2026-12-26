@@ -80,6 +80,7 @@ for `EventMaskNodeFocused` and checks the count against `NNodes`.
   concurrent workers and receives their events too, on their threads.
   Without `Copy` it sees only the main solve, which is usually what a
   progress display wants.
-- The binding registers an event handler of its own to support
-  `SolveConcurrentContext`; its name is reserved and it does not appear in
-  your handler's events.
+- The binding registers event handlers of its own: `scipgo_interrupt`
+  relays `Interrupt` into concurrent workers, and `scipgo_nodes` records
+  `NODEDELETE` so a retained `Node` reports an error after SCIP frees it.
+  Those names are reserved.

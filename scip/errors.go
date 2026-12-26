@@ -158,6 +158,12 @@ func joinDetail(a, b string) string {
 //     transformed objects, CreateProb/ReadProb for all -> InvalidCall
 //   - it belongs to a different model than m           -> InvalidData
 //
+// Node handles have a further rule, applied after handleErr by Node.live,
+// Node.TryChildren and Model.checkNode: a node SCIP has deleted (reported
+// by the internal NODEDELETE tracker) -> InvalidCall, detail "node was
+// deleted". The transform-generation check still covers every node handle
+// after FreeTransform, when the tombstone table is purged.
+//
 // Liveness is judged by instance identity (Scip.root), so handles minted
 // inside callbacks with a weak wrapper die with their owner. Ownership is
 // judged by raw instance: a top-level callback handle shares its owner's
@@ -223,12 +229,16 @@ func (m Model) checkCons(op string, c Constraint) error {
 	return m.checkHandle(op, "Constraint", c.raw != nil, c.scip, c.gen, c.orig)
 }
 
-// checkNode validates a *Node; see handleErr.
+// checkNode validates a *Node; see handleErr. A node SCIP has deleted is
+// rejected with RetcodeInvalidCall before the pointer can reach C.
 func (m Model) checkNode(op string, n *Node) error {
 	if n == nil {
 		return m.invalid(op, RetcodeInvalidData, "nil Node")
 	}
-	return m.checkHandle(op, "Node", n.raw != nil, n.scip, n.gen, false)
+	if err := m.checkHandle(op, "Node", n.raw != nil, n.scip, n.gen, false); err != nil {
+		return err
+	}
+	return n.deadNodeErr(op)
 }
 
 // isNilInterface reports whether an interface value is nil, including a
