@@ -886,6 +886,30 @@ func (m Model) IncludePropagator(name, desc string, priority, freq int32, delay 
 	must(m.TryIncludePropagator(name, desc, priority, freq, delay, timing, presolPriority, presolMaxRounds, presolTiming, prop))
 }
 
+// TryIncludePresolver includes a presolver. p may also implement Copyable,
+// in which case the presolver is copied into sub-SCIPs. The value Copy
+// returns is what the copy includes.
+//
+// priority >= 0 runs before constraint-handler presolving and < 0 after it.
+// maxrounds is how many presolving rounds the presolver joins (-1 for no
+// limit). timing selects the presolving rounds.
+func (m Model) TryIncludePresolver(name, desc string, priority, maxrounds int32, timing PresolTiming, p Presolver) error {
+	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	if err := m.guard("IncludePresolver"); err != nil {
+		return err
+	}
+	if isNilInterface(p) {
+		return m.invalid("IncludePresolver", RetcodeInvalidData, "nil plugin")
+	}
+	return m.wrap("IncludePresolver", m.scip.includePresolver(name, desc, priority, maxrounds, timing, p), name)
+}
+
+// IncludePresolver includes a presolver in the model; see
+// TryIncludePresolver. It panics on failure.
+func (m Model) IncludePresolver(name, desc string, priority, maxrounds int32, timing PresolTiming, p Presolver) {
+	must(m.TryIncludePresolver(name, desc, priority, maxrounds, timing, p))
+}
+
 // TryAdd adds builders (variables, constraints, rows, plugins) to the model,
 // discarding any return value, and stops at the first failure. Use the
 // builders' TryAddTo methods when the created object is needed.
@@ -912,6 +936,8 @@ func (m Model) TryAdd(items ...any) error {
 		case NodeselBuilder:
 			err = b.TryAddTo(m)
 		case PropagatorBuilder:
+			err = b.TryAddTo(m)
+		case PresolverBuilder:
 			err = b.TryAddTo(m)
 		default:
 			err = m.invalid("Add", RetcodeInvalidData, fmt.Sprintf("cannot add a value of type %T", it))

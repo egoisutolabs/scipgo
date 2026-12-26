@@ -68,7 +68,7 @@ type PresolStatus int
 
 // Presolving result codes. PresolStatusDelayed is part of the code set the
 // presolve headers document, but SCIP 10 rejects it from a propagator's
-// presolve method (and from a presolver's exec): returning it fails the
+// presolve method and from a presolver's exec: returning it fails the
 // solve with a *CallbackPanic.
 const (
 	PresolStatusDidNotRun  PresolStatus = iota // Skipped
@@ -99,12 +99,11 @@ func presolStatusToC(s PresolStatus) C.SCIP_RESULT {
 // PresolResult is what a presolving callback returns. Status is the SCIP
 // result code. The counts are the reductions this call performed; the
 // binding adds them to the running totals SCIP passes in, which is how a
-// propagator (and, later, a presolver plugin) reports them. Zero counts
-// with PresolStatusDidNotRun is the zero value and means "did nothing".
+// propagator and a presolver report them. Zero counts with
+// PresolStatusDidNotRun is the zero value and means "did nothing".
 //
-// Go presolver plugins are not in this version. They should return this
-// same struct: the counts are the ones SCIP tracks for every presolving
-// callback (nfixedvars, naggrvars, nchgbds, ndelconss, and the rest).
+// The counts are the ones SCIP tracks for every presolving callback
+// (nfixedvars, naggrvars, nchgbds, ndelconss, and the rest).
 type PresolResult struct {
 	Status       PresolStatus
 	NFixedVars   int

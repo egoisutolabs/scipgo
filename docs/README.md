@@ -43,6 +43,7 @@ pieces fit together.
 - [Heuristics](plugins/heuristics.md)
 - [Node selectors](plugins/node-selectors.md)
 - [Pricers](plugins/pricers.md)
+- [Presolvers](plugins/presolvers.md)
 - [Propagators](plugins/propagators.md)
 - [Separators](plugins/separators.md)
 - [Tree and LP access](tree-and-lp.md): nodes, rows, columns and LP

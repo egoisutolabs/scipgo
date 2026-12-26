@@ -17,6 +17,7 @@ uintptr_t scipgo_heurId(SCIP_HEUR* heur);
 uintptr_t scipgo_sepaId(SCIP_SEPA* sepa);
 uintptr_t scipgo_conshdlrId(SCIP_CONSHDLR* conshdlr);
 uintptr_t scipgo_propId(SCIP_PROP* prop);
+uintptr_t scipgo_presolId(SCIP_PRESOL* presol);
 
 /* hascopy: register a copy callback so the plugin is re-included into sub-SCIPs
    (LNS heuristics, concurrent solve workers). */
@@ -45,6 +46,11 @@ SCIP_RETCODE scipgo_includeProp(SCIP* scip, const char* name, const char* desc,
     int priority, int freq, int delay, unsigned int timing,
     int presolpriority, int presolmaxrounds, unsigned int presoltiming,
     int haspresol, int hascopy, uintptr_t data);
+
+/* hascopy: register PRESOLCOPY. Built on SCIPincludePresolBasic plus the
+   copy and free setters. */
+SCIP_RETCODE scipgo_includePresol(SCIP* scip, const char* name, const char* desc,
+    int priority, int maxrounds, unsigned int timing, int hascopy, uintptr_t data);
 
 SCIP_RETCODE scipgo_includeConshdlr(SCIP* scip, const char* name, const char* desc,
     int enfopriority, int checkpriority, int hascopy, int hasenfops,

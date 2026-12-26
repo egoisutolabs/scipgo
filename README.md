@@ -35,9 +35,9 @@ fmt.Println(solved.Status(), sol.ObjVal(), sol.Val(x), sol.Val(y))
   constraints; expression trees and SCIP's own expression syntax; reading
   and writing LP, MPS and the other formats SCIP knows.
 - **Plugins in Go.** Branching rules, primal heuristics, separators,
-  pricers, propagators, constraint handlers, event handlers and node
-  selectors are Go interfaces, registered with a builder. Panics in
-  callbacks are captured and re-raised from `Solve` instead of crashing
+  pricers, presolvers, propagators, constraint handlers, event handlers
+  and node selectors are Go interfaces, registered with a builder. Panics
+  in callbacks are captured and re-raised from `Solve` instead of crashing
   the process.
 - **Safe by construction.** Methods that can fail against SCIP come in a
   panicking and an error-returning form, so you choose per call site.
@@ -89,7 +89,7 @@ documents every method.
 | [Logging](docs/logging.md) | Routing SCIP's log and error output |
 | [Errors](docs/errors.md) | `Try` and panicking forms, error types, liveness |
 | [Model lifecycle](docs/lifecycle.md) | Stages, handles, memory, goroutines |
-| [Plugins](docs/plugins/README.md) | Writing branch rules, heuristics, separators, pricers, propagators, constraint handlers, event handlers and node selectors |
+| [Plugins](docs/plugins/README.md) | Writing branch rules, heuristics, separators, pricers, presolvers, propagators, constraint handlers, event handlers and node selectors |
 | [Coming from russcip](docs/russcip.md) | The mapping between the Rust API and this one |
 
 ## Examples

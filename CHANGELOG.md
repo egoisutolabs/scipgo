@@ -11,6 +11,9 @@ uses [Semantic Versioning](https://semver.org/).
 - `SetLeakFunc` to replace the process-wide hook that reports a `Model`
   collected without `Free`. The default writes one line to stderr naming
   where the model was created; passing `nil` restores that default.
+- Presolvers written in Go: the `Presolver` interface, `NewPresolver` and
+  `IncludePresolver`. A Go presolver runs in SCIP's presolving rounds and
+  reports reductions through the existing `PresolResult`.
 - Plugin listing and lookup for the remaining kinds: `BranchRules` and
   `FindBranchRule` with `SetBranchRulePriority`; `Nodesels` with
   `SetNodeselStdPriority` and `SetNodeselMemSavePriority`; `Pricers` and
@@ -22,8 +25,7 @@ uses [Semantic Versioning](https://semver.org/).
   `Propagator` interface, the optional `PropagatorPresol` hook,
   `NewPropagator` and `IncludePropagator`, and `TightenVarLb` /
   `TightenVarUb` for the bound changes a propagator applies.
-  `PropResultDelayNode` reports a postponed node. Go presolver plugins are
-  not part of this change.
+  `PropResultDelayNode` reports a postponed node.
 - `Row.Release` and `TryRelease` for promptly releasing a binding-created
   row that will not be added.
 - Char parameters: `SetCharParam`, `TrySetCharParam`, `CharParam` and
@@ -36,6 +38,9 @@ uses [Semantic Versioning](https://semver.org/).
 - The finalizer reports a leak before freeing a `Model` collected without
   `Free`. Step 2 of #24, which would make `Free` the only release path, is
   still planned separately.
+- The deprecated `Presolver` alias for `PresolverPlugin` is withdrawn.
+  `Presolver` is now the interface a Go presolver implements, matching
+  the other plugin kinds. Use `PresolverPlugin` for the wrapper.
 
 ### Fixed
 

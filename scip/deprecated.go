@@ -25,9 +25,6 @@ type SCIPSeparator = SeparatorPlugin
 // Deprecated: use HeuristicPlugin.
 type Heur = HeuristicPlugin
 
-// Deprecated: use PresolverPlugin.
-type Presolver = PresolverPlugin
-
 // The v0.3.0 rename unified each plugin family on one stem and casing.
 // These aliases and wrappers keep v0.2.x code compiling; they will be
 // removed in v1.0.0.

@@ -1659,6 +1659,15 @@ func (s *Scip) includePropagator(name, desc string, priority, freq int32, delay 
 	return err
 }
 
+func (s *Scip) includePresolver(name, desc string, priority, maxrounds int32, timing PresolTiming, p Presolver) error {
+	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	cn, cd := cString(name), cString(desc)
+	defer func() { freeCString(cn); freeCString(cd) }()
+	data := plugins.put(p, s.raw)
+	return includeResult(data, C.scipgo_includePresol(s.raw, cn, cd,
+		C.int(priority), C.int(maxrounds), C.uint(timing), cInt(isCopyable(p)), C.uintptr_t(data)))
+}
+
 func (s *Scip) includeSeparator(name, desc string, priority, freq int32, maxbounddist float64, usesubscip, delay bool, sep Separator) error {
 	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn, cd := cString(name), cString(desc)

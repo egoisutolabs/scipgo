@@ -159,10 +159,10 @@ one the solver finds.
 `PresolveProp` is not told the round number, the presolve timing that
 fired, or how much other presolvers have changed since its last call.
 
-Go presolver plugins are a separate change. They will return this same
-`PresolResult`. Fixing, aggregating and deleting constraints
-(`SCIPfixVar`, `SCIPaggregateVars`, `SCIPdelCons`) are not exposed yet, so
-a presolve hook today tightens bounds and reports the counts.
+A Go [presolver](presolvers.md) returns this same `PresolResult`. Fixing,
+aggregating and deleting constraints (`SCIPfixVar`, `SCIPaggregateVars`,
+`SCIPdelCons`) are not exposed yet, so a presolve hook today tightens
+bounds and reports the counts.
 
 ## Copies
 

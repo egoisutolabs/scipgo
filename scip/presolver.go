@@ -7,7 +7,24 @@ import "C"
 
 import "runtime"
 
-// PresolverPlugin is a wrapper for a SCIP presolver plugin.
+// Presolver reduces the problem during SCIP's presolving rounds. SCIP
+// calls Presolve with the current round number (0 in the first round).
+// Implementations that hold mutable state should use a pointer receiver.
+//
+// A presolver may also implement Copyable, to be copied into sub-SCIPs.
+// The callback receives the same PresolverPlugin that Presolvers and
+// FindPresolver return.
+//
+// Presolve's result counts are the reductions this call performed.
+// TightenVarLb and TightenVarUb do not update them: a bound change has to
+// be reported in PresolResult.NChgBds or SCIP will not count it.
+type Presolver interface {
+	Presolve(model Model, presol PresolverPlugin, round int) PresolResult
+}
+
+// PresolverPlugin is a wrapper for a SCIP presolver plugin. Obtain one via
+// Model.FindPresolver or Model.Presolvers, or receive it in a Presolver
+// callback.
 type PresolverPlugin struct {
 	raw  *C.SCIP_PRESOL
 	scip *Scip // keeps the owning instance alive and identifies it

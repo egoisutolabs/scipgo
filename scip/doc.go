@@ -22,11 +22,11 @@
 // ConsBuilder.Expression adds it. ParseExpr accepts SCIP's own syntax.
 //
 // Custom plugins (BranchRule, Conshdlr, Eventhdlr, Heuristic, Nodesel,
-// Pricer, Propagator, Separator) are Go interfaces registered through Model.Add or the
-// Include* methods. A plugin that also implements Copyable is copied into the
-// sub-SCIPs SCIP creates for LNS heuristics and SolveConcurrent workers.
-// Panics inside a callback are captured and re-raised from the enclosing
-// Solve.
+// Pricer, Presolver, Propagator, Separator) are Go interfaces registered
+// through Model.Add or the Include* methods. A plugin that also implements
+// Copyable is copied into the sub-SCIPs SCIP creates for LNS heuristics and
+// SolveConcurrent workers. Panics inside a callback are captured and
+// re-raised from the enclosing Solve.
 //
 // SCIP's log can be routed into Go per model — SetLogFunc delivers whole
 // lines to a callback, SetLogWriter and SetLogger adapt it to an io.Writer
