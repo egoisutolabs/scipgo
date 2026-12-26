@@ -162,6 +162,42 @@ func TestDropVarEventStopsDelivery(t *testing.T) {
 	}
 }
 
+type nativeCatchHdlr struct {
+	err error
+}
+
+func (h *nativeCatchHdlr) GetEventMask() EventMask { return EventMaskNodeFocused }
+
+func (h *nativeCatchHdlr) Execute(model Model, _ EventhdlrPlugin, event Event) {
+	if !event.EventType().Matches(EventMaskNodeFocused) || h.err != nil {
+		return
+	}
+	native, ok := model.FindEventhdlr("linear")
+	if !ok {
+		h.err = errors.New("linear event handler missing")
+		return
+	}
+	vars := model.Vars()
+	if len(vars) == 0 {
+		h.err = errors.New("no transformed variables")
+		return
+	}
+	h.err = native.TryCatchVarEvent(vars[0], EventMaskBoundTightened)
+}
+
+func TestCatchVarEventRejectsNativeHandler(t *testing.T) {
+	h := &nativeCatchHdlr{}
+	model, _, _ := branchingCatchModel()
+	model.Add(NewEventhdlr(h).Name("nativereject"))
+	model.Solve()
+	if h.err == nil || !errors.Is(h.err, RetcodeInvalidData) {
+		t.Fatalf("native handler catch = %v, want RetcodeInvalidData", h.err)
+	}
+	if e := asError(t, h.err); e.Detail != "native event handler; catch events only on a Go handler" {
+		t.Fatalf("native handler detail %q", e.Detail)
+	}
+}
+
 func TestCatchVarEventRejectsOriginalAndGlobalMask(t *testing.T) {
 	model, x, _ := branchingCatchModel()
 	h := &boundCatchHdlr{orig: x}

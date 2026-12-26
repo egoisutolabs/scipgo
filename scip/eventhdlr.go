@@ -287,6 +287,14 @@ func (h EventhdlrPlugin) checkCatchReady(op string) error {
 	if e := handleErr(op, "EventhdlrPlugin", h.raw != nil, h.scip, genNone, true, nil); e != nil {
 		return e
 	}
+	// Native handlers store their own EVENTHDLRDATA and dereference it in
+	// EVENTEXEC. Catch tokens are binding integers, so a catch on a handler
+	// that FindEventhdlr returned for a SCIP plugin would crash on delivery.
+	id := uintptr(C.scipgo_eventhdlrId(h.raw))
+	item, _ := plugins.entry(id)
+	if _, ok := item.(Eventhdlr); !ok || plugins.owner(id) != h.scip.raw {
+		return h.catchErr(op, RetcodeInvalidData, "native event handler; catch events only on a Go handler")
+	}
 	if st := h.scip.stage(); !stagesCatchEvent.has(st) {
 		return h.catchErr(op, RetcodeInvalidCall, "not permitted in this stage")
 	}

@@ -26,10 +26,34 @@ type catchEntry struct {
 	token uintptr
 }
 
+// catchKey identifies a catch by the arguments Drop* receives.
+type catchKey struct {
+	kind catchKind
+	varp *C.SCIP_VAR
+	rowp *C.SCIP_ROW
+	mask EventMask
+}
+
+func (e catchEntry) key() catchKey {
+	return catchKey{kind: e.kind, varp: e.varp, rowp: e.rowp, mask: e.mask}
+}
+
 // catchSet holds every outstanding catch of one event-handler incarnation.
+// byToken makes EVENTDELETE and EXITSOL forget a catch in constant time;
+// byKey lists the tokens of one (object, mask) so Drop* can find a match
+// without scanning the handler's other catches.
 type catchSet struct {
 	scip    *C.SCIP
-	entries []catchEntry
+	byToken map[uintptr]catchEntry
+	byKey   map[catchKey][]uintptr
+}
+
+func newCatchSet(scip *C.SCIP) *catchSet {
+	return &catchSet{
+		scip:    scip,
+		byToken: make(map[uintptr]catchEntry),
+		byKey:   make(map[catchKey][]uintptr),
+	}
 }
 
 // eventCatches tracks per-handler catches so EXITSOL can drop them and
@@ -54,10 +78,12 @@ func rememberCatch(hdlr *C.SCIP_EVENTHDLR, scip *C.SCIP, entry catchEntry) {
 	defer eventCatches.Unlock()
 	set := eventCatches.byHdl[hdlr]
 	if set == nil {
-		set = &catchSet{scip: scip}
+		set = newCatchSet(scip)
 		eventCatches.byHdl[hdlr] = set
 	}
-	set.entries = append(set.entries, entry)
+	set.byToken[entry.token] = entry
+	k := entry.key()
+	set.byKey[k] = append(set.byKey[k], entry.token)
 	eventCatches.byTok[entry.token] = hdlr
 }
 
@@ -68,12 +94,12 @@ func findCatch(hdlr *C.SCIP_EVENTHDLR, kind catchKind, varp *C.SCIP_VAR, rowp *C
 	if set == nil {
 		return catchEntry{}, false
 	}
-	for _, e := range set.entries {
-		if e.kind == kind && e.mask == mask && e.varp == varp && e.rowp == rowp {
-			return e, true
-		}
+	toks := set.byKey[catchKey{kind: kind, varp: varp, rowp: rowp, mask: mask}]
+	if len(toks) == 0 {
+		return catchEntry{}, false
 	}
-	return catchEntry{}, false
+	entry, ok := set.byToken[toks[0]]
+	return entry, ok
 }
 
 func forgetCatch(token uintptr) {
@@ -92,17 +118,27 @@ func forgetCatchLocked(token uintptr) {
 	if set == nil {
 		return
 	}
-	kept := set.entries[:0]
-	for _, e := range set.entries {
-		if e.token != token {
-			kept = append(kept, e)
+	entry, ok := set.byToken[token]
+	if !ok {
+		return
+	}
+	delete(set.byToken, token)
+	k := entry.key()
+	toks := set.byKey[k]
+	kept := toks[:0]
+	for _, t := range toks {
+		if t != token {
+			kept = append(kept, t)
 		}
 	}
 	if len(kept) == 0 {
-		delete(eventCatches.byHdl, hdlr)
-		return
+		delete(set.byKey, k)
+	} else {
+		set.byKey[k] = kept
 	}
-	set.entries = kept
+	if len(set.byToken) == 0 {
+		delete(eventCatches.byHdl, hdlr)
+	}
 }
 
 // snapshotCatches copies the outstanding entries of hdlr so the caller can
@@ -114,8 +150,10 @@ func snapshotCatches(hdlr *C.SCIP_EVENTHDLR) []catchEntry {
 	if set == nil {
 		return nil
 	}
-	out := make([]catchEntry, len(set.entries))
-	copy(out, set.entries)
+	out := make([]catchEntry, 0, len(set.byToken))
+	for _, e := range set.byToken {
+		out = append(out, e)
+	}
 	return out
 }
 
@@ -127,8 +165,8 @@ func clearHandlerCatches(hdlr *C.SCIP_EVENTHDLR) {
 	if set == nil {
 		return
 	}
-	for _, e := range set.entries {
-		delete(eventCatches.byTok, e.token)
+	for token := range set.byToken {
+		delete(eventCatches.byTok, token)
 	}
 	delete(eventCatches.byHdl, hdlr)
 }
@@ -142,8 +180,8 @@ func clearCatchesOf(scip *C.SCIP) {
 		if set.scip != scip {
 			continue
 		}
-		for _, e := range set.entries {
-			delete(eventCatches.byTok, e.token)
+		for token := range set.byToken {
+			delete(eventCatches.byTok, token)
 		}
 		delete(eventCatches.byHdl, hdlr)
 	}

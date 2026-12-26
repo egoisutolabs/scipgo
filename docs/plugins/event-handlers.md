@@ -97,10 +97,12 @@ func (h *bounds) Execute(model scip.Model, hdlr scip.EventhdlrPlugin, event scip
 ```
 
 `CatchVarEvent`, `DropVarEvent`, `CatchRowEvent` and `DropRowEvent` have
-`Try*` forms that return `error`. The variable must be a transformed
-handle: an original-problem `Variable` is `RetcodeInvalidData`. The mask
-must contain only the matching per-object bits (`EventMaskVarChanged` for
-variables, `EventMaskRowChanged` for rows). The call is permitted from
+`Try*` forms that return `error`. They apply only to a handler registered
+through this binding: a wrapper from `FindEventhdlr` or `Eventhdlrs` for
+one of SCIP's own handlers is `RetcodeInvalidData`. The variable must be a
+transformed handle: an original-problem `Variable` is `RetcodeInvalidData`.
+The mask must contain only the matching per-object bits (`EventMaskVarChanged`
+for variables, `EventMaskRowChanged` for rows). The call is permitted from
 `Transforming` through `FreeTrans`.
 
 The binding records every catch and drops whatever is still outstanding
