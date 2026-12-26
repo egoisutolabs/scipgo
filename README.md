@@ -13,6 +13,7 @@ so the two are easy to move between.
 
 ```go
 model := scip.DefaultModel().HideOutput().Maximize()
+defer model.Free()
 x := scip.NewVar().Name("x").Int().Obj(3).AddTo(model)
 y := scip.NewVar().Name("y").Int().Obj(4).AddTo(model)
 model.Add(
@@ -46,7 +47,8 @@ fmt.Println(solved.Status(), sol.ObjVal(), sol.Val(x), sol.Val(y))
   problem produces a Go error instead of undefined behaviour.
 - **Fits a Go service.** Solves stop on a `context.Context`. SCIP's log
   routes into an `io.Writer`, a `*slog.Logger` or a callback. Memory is
-  released explicitly with `Free` or by a finalizer.
+  released with `Free`; a model collected without `Free` is reported as a
+  leak and then freed by a finalizer.
 - **Concurrent and exact solving.** SCIP's parallel portfolio through
   `SolveConcurrent`, and end-to-end rational arithmetic through
   `EnableExactSolving` with `*big.Rat` results.

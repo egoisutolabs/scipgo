@@ -24,7 +24,7 @@ func (r *firstChoosingBranchingRule) Execute(_ Model, branchrule BranchRulePlugi
 
 func TestChoosingFirstBranchingRule(t *testing.T) {
 	r := &firstChoosingBranchingRule{failNow: func() { t.Error("wrong branchrule name") }}
-	model := NewModel()
+	model := testModel(t)
 	model, err := model.SetLongintParam("limits/nodes", 2)
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func (cuttingOffBranchingRule) Execute(Model, BranchRulePlugin, []BranchingCandi
 }
 
 func TestCuttingOffBranchingRule(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
 	model.Add(NewBranchRule(cuttingOffBranchingRule{}).MaxDepth(10))
@@ -65,7 +65,7 @@ func (r firstBranchingRule) Execute(model Model, _ BranchRulePlugin, candidates 
 }
 
 func TestFirstBranchingRule(t *testing.T) {
-	model := NewModel()
+	model := testModel(t)
 	model, err := model.SetLongintParam("limits/nodes", 2)
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +99,7 @@ func (r customBranchingRule) Execute(model Model, _ BranchRulePlugin, _ []Branch
 }
 
 func TestCustomBranchingRule(t *testing.T) {
-	model := NewModel()
+	model := testModel(t)
 	model, err := model.SetLongintParam("limits/nodes", 2)
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func (r highestBoundBranchRule) Execute(model Model, _ BranchRulePlugin, candida
 }
 
 func TestHighestBoundBranchRule(t *testing.T) {
-	model := NewModel()
+	model := testModel(t)
 	model, err := model.SetLongintParam("limits/nodes", 2)
 	if err != nil {
 		t.Fatal(err)
@@ -154,7 +154,7 @@ func TestHighestBoundBranchRule(t *testing.T) {
 }
 
 func TestInternalScipBranchRule(t *testing.T) {
-	model := NewModel()
+	model := testModel(t)
 	model, err := model.SetLongintParam("limits/nodes", 2)
 	if err != nil {
 		t.Fatal(err)
@@ -176,7 +176,7 @@ func (r *negFracRule) Execute(_ Model, _ BranchRulePlugin, cands []BranchingCand
 // TestBranchingCandidateFracNegative checks Frac is SCIP's fractionality in
 // [0, 1) rather than a signed remainder: x = -1.5 has Frac 0.5, not -0.5.
 func TestBranchingCandidateFracNegative(t *testing.T) {
-	model := MinimalModel().HideOutput().Minimize()
+	model := testMinimalModel(t).HideOutput().Minimize()
 	defer model.Free()
 	// Bound propagation on the linear constraint would round y's bounds to
 	// integers and make the LP integral, so it is switched off: the LP then

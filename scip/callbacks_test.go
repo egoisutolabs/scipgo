@@ -28,13 +28,13 @@ func (c *copyableConshdlr) Copy() any { return c }
 
 func TestCopyablePlugins(t *testing.T) {
 	rule := copyCountingRule{new(atomic.Int32), new(atomic.Int32), new(atomic.Bool)}
-	source := NewModel().HideOutput().IncludeDefaultPlugins()
+	source := testModel(t).HideOutput().IncludeDefaultPlugins()
 	source.IncludeBranchRule("copied", "", 1000000, -1, 1, rule)
 	source.IncludeConshdlr("copiedcons", "", -1, -1, &copyableConshdlr{})
 	source.IncludeConshdlr("plaincons", "", -1, -1, &countingConshdlr{}) // not Copyable
 	SetData(source, 42)
 
-	target := NewModel().HideOutput()
+	target := testModel(t).HideOutput()
 	valid, err := source.scip.copyPluginsTo(target.scip)
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestCopyablePlugins(t *testing.T) {
 
 func TestSolveConcurrentCopiesPlugins(t *testing.T) {
 	rule := copyCountingRule{new(atomic.Int32), new(atomic.Int32), new(atomic.Bool)}
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
 	model.IncludeBranchRule("copied", "", 1000000, -1, 1, rule)
 	model, _ = model.SetIntParam("parallel/maxnthreads", 2)
 	model, _ = model.SetLongintParam("limits/nodes", 30)
@@ -96,7 +96,7 @@ func (h *identityHdlr) Execute(model Model, _ EventhdlrPlugin, _ Event) {
 // not mint a new one.
 func TestCallbackWrapperCachedPerPlugin(t *testing.T) {
 	h := &identityHdlr{}
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
 	model.IncludeEventhdlr("identity", "", h)
 	model, err := model.SetLongintParam("limits/nodes", 30)
 	if err != nil {
@@ -118,7 +118,7 @@ func TestCallbackWrapperCachedPerPlugin(t *testing.T) {
 func TestCallbackWrapperPerModel(t *testing.T) {
 	h1, h2 := &identityHdlr{}, &identityHdlr{}
 	for _, h := range []*identityHdlr{h1, h2} {
-		model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
+		model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
 		model.IncludeEventhdlr("identity", "", h)
 		model, err := model.SetLongintParam("limits/nodes", 30)
 		if err != nil {
@@ -177,7 +177,7 @@ func (h *copyIdentityHdlr) Copy() any { return &copyIdentityHdlr{wrappers: h.wra
 // the main instance's, never another worker's.
 func TestCallbackWrapperPerConcurrentWorker(t *testing.T) {
 	set := &copyWrapperSet{seen: make(map[*Scip]bool)}
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
 	model.IncludeEventhdlr("copyidentity", "", &copyIdentityHdlr{wrappers: set})
 	model, err := model.SetIntParam("parallel/maxnthreads", 2)
 	if err != nil {
@@ -233,7 +233,7 @@ func (h *allocCountingHdlr) Execute(model Model, _ EventhdlrPlugin, _ Event) {
 // goroutines — which is additive and cannot hide a real per-callback cost.
 // Heuristics are off so LNS sub-SCIPs do not copy plugins mid-solve.
 func TestEventhdlrCallbacksDoNotAllocate(t *testing.T) {
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
 	model = model.SetHeuristics(ParamSettingOff)
 	model, err := model.SetLongintParam("limits/nodes", 50)
 	if err != nil {
@@ -254,7 +254,7 @@ func TestEventhdlrCallbacksDoNotAllocate(t *testing.T) {
 // BenchmarkEventhdlrExec measures the binding's cost per event callback; the
 // zero-allocation claim itself is asserted by TestEventhdlrCallbacksDoNotAllocate.
 func BenchmarkEventhdlrExec(b *testing.B) {
-	model := NewModel().HideOutput().IncludeDefaultPlugins()
+	model := testModel(b).HideOutput().IncludeDefaultPlugins()
 	model, err := model.ReadProb(testFile("gen-ip054.mps"))
 	if err != nil {
 		b.Fatal(err)
@@ -311,11 +311,11 @@ func (h *stageProbeHdlr) Copy() any { return h }
 // plugin was copied, and that plugin's callbacks saw a freed model.
 func TestCopiedPluginsShareOneIncarnation(t *testing.T) {
 	first, second := &stageProbeHdlr{}, &stageProbeHdlr{}
-	source := NewModel().HideOutput().IncludeDefaultPlugins()
+	source := testModel(t).HideOutput().IncludeDefaultPlugins()
 	source.IncludeEventhdlr("first", "", first)
 	source.IncludeEventhdlr("second", "", second)
 
-	target := NewModel().HideOutput()
+	target := testModel(t).HideOutput()
 	if _, err := source.scip.copyPluginsTo(target.scip); err != nil {
 		t.Fatal(err)
 	}

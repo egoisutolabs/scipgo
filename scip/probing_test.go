@@ -37,7 +37,7 @@ func (h probingTester) Execute(model Model, _ EventhdlrPlugin, _ Event) {
 }
 
 func TestProber(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		IncludeDefaultPlugins(), testFile("simple.mps"))
 	model = model.HideOutput().
 		SetPresolving(ParamSettingOff).
@@ -85,7 +85,7 @@ func (h probingAddRowTester) Execute(model Model, _ EventhdlrPlugin, _ Event) {
 
 func TestProbingAddRow(t *testing.T) {
 	checked := &atomic.Bool{}
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		IncludeDefaultPlugins(), testFile("simple.mps"))
 	model = model.HideOutput().
 		SetPresolving(ParamSettingOff).

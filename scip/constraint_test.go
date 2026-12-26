@@ -3,7 +3,7 @@ package scip
 import "testing"
 
 func TestAddConsCoef(t *testing.T) {
-	model := NewModel().
+	model := testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins().
 		CreateProb("test").
@@ -23,7 +23,7 @@ func TestAddConsCoef(t *testing.T) {
 }
 
 func TestSetCoverPartitioningAndPacking(t *testing.T) {
-	model := NewModel().
+	model := testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins().
 		CreateProb("test").
@@ -47,7 +47,7 @@ func TestSetCoverPartitioningAndPacking(t *testing.T) {
 }
 
 func TestCardinalityConstraint(t *testing.T) {
-	model := NewModel().
+	model := testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins().
 		CreateProb("test").
@@ -72,7 +72,7 @@ func TestCardinalityConstraint(t *testing.T) {
 }
 
 func TestIndicatorConstraint(t *testing.T) {
-	model := NewModel().
+	model := testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins().
 		CreateProb("test").
@@ -99,7 +99,7 @@ func TestIndicatorConstraint(t *testing.T) {
 }
 
 func TestQuadraticConstraint(t *testing.T) {
-	model := NewModel().
+	model := testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins().
 		CreateProb("test").
@@ -121,7 +121,7 @@ func TestQuadraticConstraint(t *testing.T) {
 }
 
 func TestSOS1Constraint(t *testing.T) {
-	model := NewModel().
+	model := testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins().
 		CreateProb("test").
@@ -146,7 +146,7 @@ func TestSOS1Constraint(t *testing.T) {
 }
 
 func TestSOS1ConstraintWithWeights(t *testing.T) {
-	model := NewModel().
+	model := testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins().
 		CreateProb("test").
@@ -171,7 +171,7 @@ func TestSOS1ConstraintWithWeights(t *testing.T) {
 }
 
 func TestConstraintMemSafety(t *testing.T) {
-	model := NewModel().
+	model := testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins().
 		CreateProb("test").
@@ -185,7 +185,7 @@ func TestConstraintMemSafety(t *testing.T) {
 }
 
 func TestConstraintTransformedNoTransformed(t *testing.T) {
-	model := MinimalModel().HideOutput().Maximize()
+	model := testMinimalModel(t).HideOutput().Maximize()
 	x1 := model.AddVar(0, Infinity, 10, "x1", VarTypeContinuous)
 	cons := model.AddCons([]Variable{x1}, []float64{1}, 0, 5, "cons")
 	model.Solve()
@@ -198,7 +198,7 @@ func TestConstraintTransformedNoTransformed(t *testing.T) {
 }
 
 func TestConstraintTransformedWithTransformed(t *testing.T) {
-	model := NewModel().
+	model := testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins().
 		CreateProb("prob").

@@ -21,6 +21,7 @@ func main() {
 		fmt.Println("failed to read problem:", err)
 		os.Exit(1)
 	}
+	defer model.Free()
 
 	nThreads := int32(runtime.NumCPU())
 	mode := int32(0)

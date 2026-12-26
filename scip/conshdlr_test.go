@@ -14,7 +14,7 @@ func (allInfeasibleConshdlr) Enforce(Model, ConshdlrPlugin) ConshdlrResult {
 }
 
 func TestAllInfConshdlr(t *testing.T) {
-	model := DefaultModel()
+	model := testDefaultModel(t)
 	model.IncludeConshdlr("AllInfeasibleConshdlr", "All infeasible constraint handler", -1, -1, allInfeasibleConshdlr{})
 	solved := model.Solve()
 	if solved.Status() != StatusInfeasible {
@@ -47,7 +47,7 @@ func (c *countingConshdlr) Propagate(Model, ConshdlrPlugin) PropResult {
 
 func TestConshdlrSepaAndProp(t *testing.T) {
 	c := &countingConshdlr{}
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
 	model.IncludeConshdlr("counting", "", -1, -1, c)
 	model, _ = model.SetLongintParam("limits/nodes", 30)
 	model.Solve()

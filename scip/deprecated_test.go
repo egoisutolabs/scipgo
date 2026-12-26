@@ -5,7 +5,7 @@ import "testing"
 // Every name deprecated by the v0.3.0 rename stays usable and behaves like
 // its replacement.
 func TestDeprecatedNames(t *testing.T) {
-	model := DefaultModel()
+	model := testDefaultModel(t)
 
 	// Types: aliases of the renamed ones.
 	var hb HeurBuilder = NewHeur(nil)

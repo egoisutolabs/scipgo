@@ -13,6 +13,7 @@ func main() {
 		IncludeDefaultPlugins().
 		CreateProb("test").
 		Maximize()
+	defer model.Free()
 
 	x1 := model.AddVar(0, scip.Infinity, 3, "x1", scip.VarTypeInteger)
 	x2 := model.AddVar(0, scip.Infinity, 4, "x2", scip.VarTypeInteger)

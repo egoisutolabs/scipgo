@@ -42,7 +42,7 @@ func TestPanicCarriesError(t *testing.T) {
 }
 
 func TestTryIncludeDuplicateBranchRule(t *testing.T) {
-	m := NewModel().HideOutput().IncludeDefaultPlugins()
+	m := testModel(t).HideOutput().IncludeDefaultPlugins()
 	defer m.Free()
 	rule := cuttingOffBranchingRule{}
 	if err := m.TryIncludeBranchRule("dup", "", 1, -1, 1, rule); err != nil {
@@ -56,7 +56,7 @@ func TestTryIncludeDuplicateBranchRule(t *testing.T) {
 }
 
 func TestTryParamErrors(t *testing.T) {
-	m := NewModel()
+	m := testModel(t)
 	defer m.Free()
 	_, err := m.TryIntParam("no/such/param")
 	e := asError(t, err)
@@ -110,7 +110,7 @@ type panickingHeur struct{}
 func (panickingHeur) Execute(Model, HeuristicPlugin, HeurTiming, bool) HeurResult { panic("boom") }
 
 func TestCallbackPanicReturned(t *testing.T) {
-	m := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.lp"))
+	m := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.lp"))
 	defer m.Free()
 	m.Add(NewHeuristic(panickingHeur{}).Name("boom"))
 	_, err := m.TrySolve()
@@ -128,7 +128,7 @@ func TestCallbackPanicReturned(t *testing.T) {
 }
 
 func TestSolveStillPanicsOnCallbackPanic(t *testing.T) {
-	m := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.lp"))
+	m := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.lp"))
 	defer m.Free()
 	m.Add(NewHeuristic(panickingHeur{}).Name("boom"))
 	defer func() {
@@ -154,7 +154,7 @@ type panickingPricer struct{}
 func (panickingPricer) GenerateColumns(Model, PricerPlugin, bool) PricerResult { panic("no columns") }
 
 func TestCallbackPanicNamesPricer(t *testing.T) {
-	m := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.lp"))
+	m := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.lp"))
 	defer m.Free()
 	m.Add(NewPricer(panickingPricer{}).Name("boom"))
 	_, err := m.TrySolve()
@@ -187,7 +187,7 @@ func TestAddSolCallbackPanicConsumesSolution(t *testing.T) {
 }
 
 func TestBuilderAddToWithoutProblem(t *testing.T) {
-	m := NewModel().HideOutput().IncludeDefaultPlugins() // StageInit: count getters would abort
+	m := testModel(t).HideOutput().IncludeDefaultPlugins() // StageInit: count getters would abort
 	defer m.Free()
 	_, err := NewVar().TryAddTo(m)
 	if e := asError(t, err); e.Op != "AddVar" || !errors.Is(err, RetcodeInvalidCall) {
@@ -230,7 +230,7 @@ func TestTreeOpsOutsideSolvingReturnErrors(t *testing.T) {
 }
 
 func TestConvenienceMethodsReportOwnOp(t *testing.T) {
-	m := NewModel()
+	m := testModel(t)
 	_, err := m.TrySetDisplayVerbosity(-1)
 	if asError(t, err).Op != "SetDisplayVerbosity" {
 		t.Fatalf("got %v", err)
@@ -400,7 +400,7 @@ func (h solvingConsHeur) Execute(model Model, _ HeuristicPlugin, _ HeurTiming, _
 }
 
 func TestConsAddedWhileSolvingIsUsable(t *testing.T) {
-	m := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.lp"))
+	m := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.lp"))
 	defer m.Free()
 	h := solvingConsHeur{new(atomic.Bool), new(atomic.Bool)}
 	m.Add(NewHeuristic(h).Name("consadd").Freq(1))
@@ -445,8 +445,8 @@ func TestRoundFiveValidation(t *testing.T) {
 }
 
 func TestPluginWrappersCheckOwnershipEverywhere(t *testing.T) {
-	a := NewModel().HideOutput().IncludeDefaultPlugins().CreateProb("a")
-	b := NewModel().HideOutput().IncludeDefaultPlugins().CreateProb("b")
+	a := testModel(t).HideOutput().IncludeDefaultPlugins().CreateProb("a")
+	b := testModel(t).HideOutput().IncludeDefaultPlugins().CreateProb("b")
 	defer a.Free()
 	defer b.Free()
 	sepA, _ := a.FindSeparator("gomory")
@@ -484,6 +484,7 @@ func TestPluginWrappersCheckOwnershipEverywhere(t *testing.T) {
 }
 
 func TestPluginWrappersKeepModelAlive(t *testing.T) {
+	snapshot := collectLeaks(t)
 	h := func() HeuristicPlugin {
 		m := NewModel().HideOutput().IncludeDefaultPlugins()
 		h, _ := m.FindHeuristic("rounding")
@@ -494,6 +495,16 @@ func TestPluginWrappersKeepModelAlive(t *testing.T) {
 	}
 	if h.Name() != "rounding" || h.scip == nil || h.scip.raw == nil {
 		t.Fatal("heuristic handle outlived its instance")
+	}
+	if msgs := leaksNaming(snapshot(), "errors_test.go"); len(msgs) != 0 {
+		t.Fatalf("live model reported a leak: %q", msgs)
+	}
+	// Drop the last handle so the finalizer can run, then check the leak
+	// report names this file.
+	h = HeuristicPlugin{}
+	msgs := leaksNaming(waitForLeak(t, snapshot), "errors_test.go")
+	if len(msgs) == 0 {
+		t.Fatal("dropped model produced no leak message naming errors_test.go")
 	}
 }
 

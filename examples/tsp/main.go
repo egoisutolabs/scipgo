@@ -171,6 +171,7 @@ func (c *subtourConshdlr) Enforce(model scip.Model, _ scip.ConshdlrPlugin) scip.
 
 func solveTSP(g *graph) (tour []int, cost float64, err error) {
 	model := scip.DefaultModel()
+	defer model.Free()
 	vars := make([]scip.Variable, len(g.edges))
 
 	for i, e := range g.edges {

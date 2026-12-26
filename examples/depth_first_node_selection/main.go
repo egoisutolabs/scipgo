@@ -48,6 +48,7 @@ func main() {
 		fmt.Println("Failed to read problem file:", err)
 		os.Exit(1)
 	}
+	defer model.Free()
 
 	// The custom selector has the highest priority by default, so SCIP uses
 	// it over the built-in node selectors.

@@ -46,7 +46,7 @@ func (c *capProp) Propagate(model Model, prop PropagatorPlugin) PropResult {
 }
 
 func TestPropagatorTightensUpperBound(t *testing.T) {
-	model := MinimalModel().Maximize()
+	model := testMinimalModel(t).Maximize()
 	defer model.Free()
 	// Different objectives, so symmetry does not copy x's bound onto y.
 	// The inequality locks both variables upwards (dualfix would otherwise
@@ -71,7 +71,7 @@ func TestPropagatorTightensUpperBound(t *testing.T) {
 }
 
 func TestPropagatorCutsOffInfeasibleBound(t *testing.T) {
-	model := MinimalModel().Maximize()
+	model := testMinimalModel(t).Maximize()
 	defer model.Free()
 	x := model.AddVar(0, 10, 1, "x", VarTypeInteger)
 	model.AddCons([]Variable{x}, []float64{1}, NegInfinity, 10, "c")
@@ -115,7 +115,7 @@ func (c *capPresol) Copy() any { return &capPresol{v: c.v, ub: c.ub} }
 func TestPropagatorPresolTightensBound(t *testing.T) {
 	// Heuristics off: one that runs before presolving stores x = 10, and
 	// that incumbent is still the best solution after the bound moves to 4.
-	model := DefaultModel().HideOutput().SetHeuristics(ParamSettingOff).Maximize()
+	model := testDefaultModel(t).HideOutput().SetHeuristics(ParamSettingOff).Maximize()
 	defer model.Free()
 	x := model.AddVar(0, 10, 1, "x", VarTypeInteger)
 	// A constraint gives presolving a round to run in. It does not bind.
@@ -148,7 +148,7 @@ func TestPropagatorPresolTightensBound(t *testing.T) {
 }
 
 func TestPropagatorPresolCutsOffInfeasibleBound(t *testing.T) {
-	model := DefaultModel().HideOutput().SetHeuristics(ParamSettingOff).Maximize()
+	model := testDefaultModel(t).HideOutput().SetHeuristics(ParamSettingOff).Maximize()
 	defer model.Free()
 	x := model.AddVar(0, 10, 1, "x", VarTypeInteger)
 	model.AddCons([]Variable{x}, []float64{1}, NegInfinity, 100, "c")
@@ -180,14 +180,14 @@ func (p *localProp) Propagate(Model, PropagatorPlugin) PropResult {
 func TestPropagatorCopy(t *testing.T) {
 	copied := countingProp{calls: new(atomic.Int32)}
 	local := &localProp{calls: new(atomic.Int32)}
-	source := NewModel().HideOutput().IncludeDefaultPlugins()
+	source := testModel(t).HideOutput().IncludeDefaultPlugins()
 	defer source.Free()
 	source.Add(
 		NewPropagator(copied).Name("copiedprop").Priority(1000000),
 		NewPropagator(local).Name("localprop").Priority(1000000),
 	)
 
-	target := NewModel().HideOutput()
+	target := testModel(t).HideOutput()
 	defer target.Free()
 	if _, err := source.scip.copyPluginsTo(target.scip); err != nil {
 		t.Fatal(err)
@@ -208,7 +208,7 @@ type panickingProp struct{}
 func (panickingProp) Propagate(Model, PropagatorPlugin) PropResult { panic("prop boom") }
 
 func TestPropagatorPanic(t *testing.T) {
-	model := MinimalModel().Maximize()
+	model := testMinimalModel(t).Maximize()
 	defer model.Free()
 	model.AddVar(0, 1, 1, "x", VarTypeBinary)
 	model.Add(NewPropagator(panickingProp{}).Name("boom"))
@@ -228,7 +228,7 @@ func (delayedPresol) PresolveProp(Model, PropagatorPlugin) PresolResult {
 }
 
 func TestPropagatorPresolRejectsDelayed(t *testing.T) {
-	model := DefaultModel().HideOutput().Maximize()
+	model := testDefaultModel(t).HideOutput().Maximize()
 	defer model.Free()
 	x := model.AddVar(0, 1, 1, "x", VarTypeBinary)
 	model.AddCons([]Variable{x}, []float64{1}, NegInfinity, 1, "c")
@@ -251,7 +251,7 @@ func (negativeCountPresol) PresolveProp(Model, PropagatorPlugin) PresolResult {
 }
 
 func TestPropagatorPresolRejectsNegativeCount(t *testing.T) {
-	model := DefaultModel().HideOutput().Maximize()
+	model := testDefaultModel(t).HideOutput().Maximize()
 	defer model.Free()
 	x := model.AddVar(0, 1, 1, "x", VarTypeBinary)
 	model.AddCons([]Variable{x}, []float64{1}, NegInfinity, 1, "c")
@@ -264,7 +264,7 @@ func TestPropagatorPresolRejectsNegativeCount(t *testing.T) {
 }
 
 func TestTightenVarLbUb(t *testing.T) {
-	model := DefaultModel().HideOutput().Maximize()
+	model := testDefaultModel(t).HideOutput().Maximize()
 	defer model.Free()
 	x := model.AddVar(0, 10, 1, "x", VarTypeInteger)
 
@@ -295,15 +295,15 @@ func TestTightenVarLbUb(t *testing.T) {
 }
 
 func TestTightenVarWrongStageAndLiveness(t *testing.T) {
-	fresh := NewModel()
+	fresh := testModel(t)
 	defer fresh.Free()
 	if _, _, err := fresh.TryTightenVarLb(Variable{}, 0); asError(t, err).Stage != StageInit || !errors.Is(err, RetcodeInvalidCall) {
 		t.Fatalf("init: %v", err)
 	}
 
-	model := DefaultModel().HideOutput().Maximize()
+	model := testDefaultModel(t).HideOutput().Maximize()
 	x := model.AddVar(0, 1, 1, "x", VarTypeBinary)
-	other := DefaultModel().HideOutput()
+	other := testDefaultModel(t).HideOutput()
 	defer other.Free()
 	if _, _, err := other.TryTightenVarUb(x, 0); asError(t, err).Detail != "Variable belongs to another model" {
 		t.Fatalf("foreign: %v", err)
@@ -325,7 +325,7 @@ func TestTightenVarWrongStageAndLiveness(t *testing.T) {
 }
 
 func TestIncludePropagatorGuards(t *testing.T) {
-	model := DefaultModel().HideOutput()
+	model := testDefaultModel(t).HideOutput()
 	defer model.Free()
 	if err := model.TryIncludePropagator("p", "", 1, 1, false, PropTimingBeforeLp, 0, -1, PresolTimingAlways, nil); !errors.Is(err, RetcodeInvalidData) {
 		t.Fatalf("nil: %v", err)
@@ -345,7 +345,7 @@ func TestIncludePropagatorGuards(t *testing.T) {
 }
 
 func TestPropagatorPluginDiesWithModel(t *testing.T) {
-	model := MinimalModel().Maximize()
+	model := testMinimalModel(t).Maximize()
 	cap := &capProp{v: model.AddVar(0, 1, 1, "x", VarTypeBinary), ub: 0}
 	model.Add(NewPropagator(cap).Name("capx").Desc("x <= 2"))
 	model.Solve()
@@ -376,7 +376,7 @@ func (d *diveTighten) Execute(model Model, _ EventhdlrPlugin, _ Event) {
 
 func TestTightenVarRejectedWhileDiving(t *testing.T) {
 	probe := &diveTighten{}
-	model := mustRead(t, NewModel().IncludeDefaultPlugins(), testFile("simple.mps"))
+	model := mustRead(t, testModel(t).IncludeDefaultPlugins(), testFile("simple.mps"))
 	defer model.Free()
 	model = model.HideOutput().
 		SetPresolving(ParamSettingOff).

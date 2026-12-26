@@ -88,6 +88,7 @@ func main() {
 		fmt.Println("failed to read problem:", err)
 		os.Exit(1)
 	}
+	defer model.Free()
 	model = model.
 		SetPresolving(scip.ParamSettingOff).
 		SetHeuristics(scip.ParamSettingOff).

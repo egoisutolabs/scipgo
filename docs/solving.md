@@ -197,6 +197,7 @@ it on a fresh model, before plugins are included or a problem is created:
 model := scip.NewModel().
 	EnableExactSolving(). // Init stage only
 	IncludeDefaultPlugins()
+defer model.Free()
 model.ReadProb("instance.mps")
 solved := model.Solve()
 

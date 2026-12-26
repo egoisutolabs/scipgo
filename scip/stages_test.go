@@ -59,7 +59,7 @@ func TestQueriesOnFreedModelPanicWithError(t *testing.T) {
 }
 
 func TestQueriesInInitStageDoNotAbort(t *testing.T) {
-	m := NewModel().HideOutput().IncludeDefaultPlugins() // StageInit: SCIP getters would abort
+	m := testModel(t).HideOutput().IncludeDefaultPlugins() // StageInit: SCIP getters would abort
 	defer m.Free()
 	// legal in every stage
 	for name, f := range map[string]func(){"Status": func() { m.Status() }, "Eps": func() { m.Eps() },
@@ -107,7 +107,7 @@ func TestTryQueriesReportStage(t *testing.T) {
 	if _, _, err := m.TryBestSol(); err != nil {
 		t.Fatalf("BestSol in Problem should be legal: %v", err)
 	}
-	if _, _, err := NewModel().TryBestSol(); !errors.Is(err, RetcodeInvalidCall) {
+	if _, _, err := testModel(t).TryBestSol(); !errors.Is(err, RetcodeInvalidCall) {
 		t.Fatalf("BestSol in Init reads SCIPgetNSols first, which is not permitted: %v", err)
 	}
 	if _, err := m.TryNNodes(); err != nil {
@@ -253,7 +253,7 @@ func (h *keepingHeur) Execute(model Model, _ HeuristicPlugin, _ HeurTiming, _ bo
 }
 
 func TestCallbackHandlesDieWithModel(t *testing.T) {
-	m := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.lp"))
+	m := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.lp"))
 	h := &keepingHeur{}
 	m.Add(NewHeuristic(h).Name("keeper"))
 	m.Solve()
@@ -280,7 +280,7 @@ func TestCallbackHandlesDieWithModel(t *testing.T) {
 }
 
 func TestPluginWrappersOnFreedModel(t *testing.T) {
-	m := NewModel().HideOutput().IncludeDefaultPlugins()
+	m := testModel(t).HideOutput().IncludeDefaultPlugins()
 	hs := m.Heuristics()
 	sep, _ := m.FindSeparator("gomory")
 	m.Free()
@@ -315,7 +315,7 @@ func (p *childrenProbe) Execute(model Model, _ HeuristicPlugin, _ HeurTiming, _ 
 
 func TestChildrenOnlyForFocusNodeAndSolvingGetters(t *testing.T) {
 	probe := &childrenProbe{}
-	m := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
+	m := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
 	m.Add(NewHeuristic(probe).Name("probe").Timing(HeurTimingBeforeNode).Freq(1))
 	m, _ = m.SetIntParam("lp/solvefreq", 0) // no node LPs below the root: exercises the no-LP Redcost path
 	m, _ = m.SetLongintParam("limits/nodes", 20)
@@ -326,6 +326,7 @@ func TestChildrenOnlyForFocusNodeAndSolvingGetters(t *testing.T) {
 }
 
 func TestModelsAreCollectable(t *testing.T) {
+	snapshot := collectLeaks(t)
 	collectable := func(name string, mk func() *Scip) {
 		t.Helper()
 		wp := weak.Make(mk())
@@ -336,7 +337,9 @@ func TestModelsAreCollectable(t *testing.T) {
 			t.Fatalf("%s: a dropped model must be collectable; a registry is holding it", name)
 		}
 	}
-	collectable("plain", func() *Scip { return createTestModel(t).Solve().scip })
+	collectable("plain", func() *Scip {
+		return NewModel().HideOutput().IncludeDefaultPlugins().CreateProb("t").scip
+	})
 	// a plugin that keeps callback handles sits in the plugin registry, which
 	// must not root the model through those handles
 	collectable("plugin keeps callback handles", func() *Scip {
@@ -349,6 +352,10 @@ func TestModelsAreCollectable(t *testing.T) {
 		}
 		return m.scip
 	})
+	msgs := leaksNaming(waitForLeak(t, snapshot), "stages_test.go")
+	if len(msgs) == 0 {
+		t.Fatal("dropped models produced no leak message naming stages_test.go")
+	}
 }
 
 func TestSubSCIPHandlesRejectedByParent(t *testing.T) {
@@ -394,7 +401,7 @@ func (k *nodeKeeper) Execute(model Model, _ HeuristicPlugin, _ HeurTiming, _ boo
 
 func TestNodeChildrenAfterSolve(t *testing.T) {
 	k := &nodeKeeper{}
-	m := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.lp"))
+	m := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.lp"))
 	defer m.Free()
 	m.Add(NewHeuristic(k).Name("keeper"))
 	solved := m.Solve()
@@ -452,7 +459,7 @@ func TestBacktrackToCurrentDepthIsNoop(t *testing.T) {
 		checked.Store(true)
 		return HeurResultDidNotRun
 	})
-	m := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.lp"))
+	m := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.lp"))
 	defer m.Free()
 	m.Add(NewHeuristic(probe).Name("bt"))
 	m.Solve()

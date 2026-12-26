@@ -11,7 +11,7 @@ import (
 // hardTestModel returns a model whose solve runs long enough to interrupt.
 func hardTestModel(t *testing.T) Model {
 	t.Helper()
-	return mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
+	return mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
 }
 
 // A 50 ms deadline on a long solve must stop it promptly with

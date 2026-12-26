@@ -34,6 +34,7 @@ func (p *cspPricer) GenerateColumns(model scip.Model, _ scip.PricerPlugin, farka
 	}
 
 	pricingModel := scip.DefaultModel().HideOutput().Maximize()
+	defer pricingModel.Free()
 
 	vars := make([]scip.Variable, 0, len(p.itemSizes))
 	for i := range p.itemSizes {
@@ -120,6 +121,7 @@ func main() {
 	mainProblem := scip.DefaultModel().
 		SetPresolving(scip.ParamSettingOff).
 		Minimize()
+	defer mainProblem.Free()
 
 	cuttingPatternVars := make([]scip.Variable, len(itemSizes))
 	for i := range itemSizes {

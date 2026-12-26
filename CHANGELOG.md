@@ -8,6 +8,9 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `SetLeakFunc` to replace the process-wide hook that reports a `Model`
+  collected without `Free`. The default writes one line to stderr naming
+  where the model was created; passing `nil` restores that default.
 - Plugin listing and lookup for the remaining kinds: `BranchRules` and
   `FindBranchRule` with `SetBranchRulePriority`; `Nodesels` with
   `SetNodeselStdPriority` and `SetNodeselMemSavePriority`; `Pricers` and
@@ -27,6 +30,12 @@ uses [Semantic Versioning](https://semver.org/).
   `TryCharParam`. `SetParam` accepts a `byte`, or an ASCII rune when the
   parameter is a char, and `GetParam` accepts a `*byte`. A rune that does
   not fit in one ASCII byte is `RetcodeInvalidData`.
+
+### Changed
+
+- The finalizer reports a leak before freeing a `Model` collected without
+  `Free`. Step 2 of #24, which would make `Free` the only release path, is
+  still planned separately.
 
 ### Fixed
 

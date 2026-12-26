@@ -6,7 +6,7 @@ import (
 )
 
 func TestFindHeurByName(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp")).Solve()
 
@@ -32,7 +32,7 @@ func (noSolutionFoundHeur) Execute(Model, HeuristicPlugin, HeurTiming, bool) Heu
 }
 
 func TestHeur(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp"))
 	model.Add(NewHeuristic(noSolutionFoundHeur{}).
@@ -54,7 +54,7 @@ func TestImpostorHeur(t *testing.T) {
 			t.Fatal("expected panic from impostor heuristic")
 		}
 	}()
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp"))
 	model.Add(NewHeuristic(impostorHeur{}).
@@ -70,7 +70,7 @@ func (delayedHeur) Execute(Model, HeuristicPlugin, HeurTiming, bool) HeurResult 
 }
 
 func TestDelayedHeur(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp"))
 	model.Add(NewHeuristic(delayedHeur{}).Name("delayed_heur").Timing(HeurTimingBeforeNode))
@@ -84,7 +84,7 @@ func (didNotRunHeur) Execute(Model, HeuristicPlugin, HeurTiming, bool) HeurResul
 }
 
 func TestDidNotRunHeur(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp"))
 	model.Add(NewHeuristic(didNotRunHeur{}).Name("did_not_run_heur"))
@@ -112,7 +112,7 @@ func (h foundSolHeur) Execute(model Model, heur HeuristicPlugin, _ HeurTiming, _
 }
 
 func TestFoundSolHeur(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp"))
 	model.Add(NewHeuristic(foundSolHeur{t: t}).Name("found_sol_heur"))
@@ -136,7 +136,7 @@ func TestFoundSolHeur(t *testing.T) {
 // TestFoundSolHeurStats asserts the statistics table credits the heuristic
 // by name.
 func TestFoundSolHeurStats(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp"))
 	model.Add(NewHeuristic(foundSolHeur{t: t}).Name("found_sol_heur"))
@@ -154,7 +154,7 @@ func TestFoundSolHeurStats(t *testing.T) {
 // added: SCIP credits the heuristic executing at AddSol time, whichever
 // constructor created the solution.
 func TestSolutionHeur(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp"))
 	model.Add(NewHeuristic(unattributedHeur{t: t}).Name("unattributed_heur"))
@@ -193,7 +193,7 @@ func (h unattributedHeur) Execute(model Model, _ HeuristicPlugin, _ HeurTiming, 
 // counts for no heuristic, because no heuristic is executing when it is
 // added.
 func TestMipStartAttribution(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp"))
 	model.Add(NewHeuristic(neverRunsHeur{}).Name("seed_heur").Freq(-1))
@@ -225,7 +225,7 @@ func (neverRunsHeur) Execute(Model, HeuristicPlugin, HeurTiming, bool) HeurResul
 }
 
 func TestPluginGetters(t *testing.T) {
-	m := NewModel().HideOutput().IncludeDefaultPlugins()
+	m := testModel(t).HideOutput().IncludeDefaultPlugins()
 	defer m.Free()
 	if len(m.Heuristics()) == 0 || len(m.Separators()) == 0 || len(m.Presolvers()) == 0 {
 		t.Fatalf("heurs=%d sepas=%d presols=%d", len(m.Heuristics()), len(m.Separators()), len(m.Presolvers()))

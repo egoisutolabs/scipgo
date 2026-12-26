@@ -22,7 +22,7 @@ func (h *countingEventHdlr) Execute(_ Model, _ EventhdlrPlugin, _ Event) {
 
 func TestEventhdlr(t *testing.T) {
 	h := &countingEventHdlr{}
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp"))
 	model.Add(NewEventhdlr(h).Name("CountingEventHdlr"))
@@ -53,7 +53,7 @@ func (h internalSCIPEventHdlrTester) Execute(_ Model, eventhdlr EventhdlrPlugin,
 }
 
 func TestInternalEventhdlr(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp"))
 	model.Add(NewEventhdlr(internalSCIPEventHdlrTester{t: t}).Name("InternalSCIPEventHdlrTester"))

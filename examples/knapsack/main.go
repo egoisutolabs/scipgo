@@ -13,6 +13,7 @@ func main() {
 	capacity := 15.0
 
 	model := scip.DefaultModel().HideOutput().Maximize()
+	defer model.Free()
 	var items []scip.Variable
 	for i, v := range values {
 		items = append(items, scip.NewVar().

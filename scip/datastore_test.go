@@ -11,7 +11,7 @@ func (d *myData) Title() string { return d.title }
 type titled interface{ Title() string }
 
 func TestDatastore(t *testing.T) {
-	model := NewModel()
+	model := testModel(t)
 
 	// immutable data
 	SetData(model, 5)
@@ -35,7 +35,7 @@ func TestDatastore(t *testing.T) {
 }
 
 func TestDatastoreInterfaceType(t *testing.T) {
-	model := NewModel()
+	model := testModel(t)
 	SetData[titled](model, &myData{title: "iface"})
 	d, ok := GetData[titled](model)
 	if !ok || d.Title() != "iface" {
