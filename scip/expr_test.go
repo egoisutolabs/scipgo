@@ -7,7 +7,7 @@ import (
 
 func circleModel(t *testing.T) (Model, Variable, Variable) {
 	t.Helper()
-	m := NewModel().HideOutput().IncludeDefaultPlugins().CreateProb("circle").Minimize()
+	m := testModel(t).HideOutput().IncludeDefaultPlugins().CreateProb("circle").Minimize()
 	x := m.AddVar(-1, 1, 1, "x", VarTypeContinuous)
 	y := m.AddVar(-1, 1, 1, "y", VarTypeContinuous)
 	return m, x, y
@@ -38,7 +38,7 @@ func TestParseExprCons(t *testing.T) {
 
 func TestNonlinearBuilderWithLinearPart(t *testing.T) {
 	// max x + y  s.t.  x*y + 0*x <= 1, x,y in [0,2]  ->  x=2, y=1/2, obj 2.5
-	m := NewModel().HideOutput().IncludeDefaultPlugins().CreateProb("bilinear").Maximize()
+	m := testModel(t).HideOutput().IncludeDefaultPlugins().CreateProb("bilinear").Maximize()
 	x := m.AddVar(0, 2, 1, "x", VarTypeContinuous)
 	y := m.AddVar(0, 2, 1, "y", VarTypeContinuous)
 	m.Add(NewCons().Expression(x.Expr().Mul(y.Expr())).Coef(x, 0).Le(1).Name("xy"))

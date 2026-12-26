@@ -9,7 +9,7 @@ func (notRunningSeparator) ExecuteLP(Model, SeparatorPlugin) SeparationResult {
 }
 
 func TestNotRunningSeparator(t *testing.T) {
-	model := NewModel()
+	model := testModel(t)
 	model, err := model.SetLongintParam("limits/nodes", 2)
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +35,7 @@ func (consAddingSeparator) ExecuteLP(model Model, _ SeparatorPlugin) SeparationR
 }
 
 func TestConsAddingSeparator(t *testing.T) {
-	model := MinimalModel().HideOutput().Maximize()
+	model := testMinimalModel(t).HideOutput().Maximize()
 	x := model.AddVar(0, 1, 1, "x", VarTypeBinary)
 	y := model.AddVar(0, 1, 1, "y", VarTypeBinary)
 	model.AddCons([]Variable{x, y}, []float64{1, 1}, 1, 1, "cons1")
@@ -79,7 +79,7 @@ func (s internalSeparatorDataTester) ExecuteLP(model Model, sep SeparatorPlugin)
 }
 
 func TestInternalScipSeparator(t *testing.T) {
-	model := NewModel()
+	model := testModel(t)
 	model, err := model.SetLongintParam("limits/nodes", 2)
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func (c cutsAddingSeparator) ExecuteLP(model Model, sep SeparatorPlugin) Separat
 }
 
 func TestCutsAdding(t *testing.T) {
-	model := MinimalModel().HideOutput().Maximize()
+	model := testMinimalModel(t).HideOutput().Maximize()
 	x := model.AddVar(0, 1, 1, "x", VarTypeBinary)
 	y := model.AddVar(0, 1, 1, "y", VarTypeBinary)
 	model.AddCons([]Variable{x, y}, []float64{1, 1}, 1, 1, "cons1")

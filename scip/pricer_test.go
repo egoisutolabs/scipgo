@@ -14,7 +14,7 @@ func TestNothingPricer(t *testing.T) {
 			t.Fatal("expected panic from lying pricer")
 		}
 	}()
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp"))
 	model.Add(NewPricer(lyingPricer{}))
@@ -33,7 +33,7 @@ func TestEarlyStoppingPricer(t *testing.T) {
 			t.Fatal("expected panic from early stopping pricer")
 		}
 	}()
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp"))
 	model.Add(NewPricer(earlyStoppingPricer{}))
@@ -47,7 +47,7 @@ func (optimalPricer) GenerateColumns(Model, PricerPlugin, bool) PricerResult {
 }
 
 func TestOptimalPricer(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp"))
 	model.Add(NewPricer(optimalPricer{}))
@@ -79,7 +79,7 @@ func (p *addSameColumnPricer) GenerateColumns(model Model, _ PricerPlugin, _ boo
 }
 
 func TestAddSameColumnPricer(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp"))
 	for _, c := range model.Conss() {
@@ -108,7 +108,7 @@ func (p internalSCIPPricerTester) GenerateColumns(_ Model, pricer PricerPlugin, 
 }
 
 func TestInternalPricer(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp"))
 	model.Add(NewPricer(internalSCIPPricerTester{t: t}).

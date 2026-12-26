@@ -34,6 +34,7 @@ const scipInvalid = 1e99
 // Typical lifecycle:
 //
 //	model := scip.NewModel().HideOutput().IncludeDefaultPlugins().CreateProb("problem")
+//	defer model.Free()
 //	x := model.AddVar(0, 1, 1, "x", scip.VarTypeBinary)
 //	solved := model.Solve()
 type Model struct {

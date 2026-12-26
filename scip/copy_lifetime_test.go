@@ -10,9 +10,9 @@ import (
 // a fresh target's address. This is deterministic even when malloc chooses a
 // different address, and exercises real SCIPcopyPlugins and SCIPreleaseRow.
 func TestSameRootCopyRenewsStaleNativeIdentity(t *testing.T) {
-	source := NewModel().HideOutput().IncludeDefaultPlugins()
+	source := testModel(t).HideOutput().IncludeDefaultPlugins()
 	defer source.Free()
-	old := NewModel().HideOutput()
+	old := testModel(t).HideOutput()
 	defer old.Free()
 	if _, err := source.scip.copyPluginsTo(old.scip); err != nil {
 		t.Fatal(err)
@@ -30,7 +30,7 @@ func TestSameRootCopyRenewsStaleNativeIdentity(t *testing.T) {
 	rowOwners.Unlock()
 	old.Free()
 
-	target := NewModel().HideOutput()
+	target := testModel(t).HideOutput()
 	defer target.Free()
 	// If an assertion fails before renewal, never let cleanup send the
 	// deliberately stale pointer into SCIPreleaseRow.
@@ -86,7 +86,7 @@ func TestSameRootCopyRenewsStaleNativeIdentity(t *testing.T) {
 	if !present || owner.copyInc != current.inc || copyIncarnation(target.scip.raw) != current.inc {
 		t.Fatal("sibling registration changed the live copy's row ownership")
 	}
-	otherRoot := NewModel().HideOutput()
+	otherRoot := testModel(t).HideOutput()
 	defer otherRoot.Free()
 	if err := setCopyParent(target.scip.raw, otherRoot.scip.raw); !errors.Is(err, RetcodeInvalidData) {
 		t.Fatalf("reparenting a live native copy: %v, want InvalidData", err)
@@ -110,9 +110,9 @@ func TestSameRootCopyRenewsStaleNativeIdentity(t *testing.T) {
 }
 
 func TestNativeCopyMarkerIsNotCopied(t *testing.T) {
-	source := NewModel().HideOutput().IncludeDefaultPlugins()
+	source := testModel(t).HideOutput().IncludeDefaultPlugins()
 	defer source.Free()
-	child := NewModel().HideOutput()
+	child := testModel(t).HideOutput()
 	defer child.Free()
 	if _, err := source.scip.copyPluginsTo(child.scip); err != nil {
 		t.Fatal(err)
@@ -121,7 +121,7 @@ func TestNativeCopyMarkerIsNotCopied(t *testing.T) {
 	childIdentity := copyParents.m[child.scip.raw]
 	copyParents.Unlock()
 
-	grandchild := NewModel().HideOutput()
+	grandchild := testModel(t).HideOutput()
 	defer grandchild.Free()
 	if _, err := child.scip.copyPluginsTo(grandchild.scip); err != nil {
 		t.Fatal(err)
@@ -141,9 +141,9 @@ func TestNativeCopyMarkerIsNotCopied(t *testing.T) {
 }
 
 func TestCopyMarkerInstallFailurePreservesOwnership(t *testing.T) {
-	source := NewModel().HideOutput()
+	source := testModel(t).HideOutput()
 	defer source.Free()
-	target := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.mps")).Solve()
+	target := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.mps")).Solve()
 	defer target.Free()
 	row := NewRow().Name("still_owned").AddTo(target)
 	// No marker may be installed in the Solved stage. The failed registration

@@ -3,7 +3,7 @@ package scip
 import "testing"
 
 func TestVarData(t *testing.T) {
-	model := NewModel().IncludeDefaultPlugins().CreateProb("test")
+	model := testModel(t).IncludeDefaultPlugins().CreateProb("test")
 	v := model.AddVar(0, 1, 2, "x", VarTypeContinuous)
 
 	if v.Index() != 0 {
@@ -39,7 +39,7 @@ func TestVarData(t *testing.T) {
 }
 
 func TestVarMemorySafety(t *testing.T) {
-	model := NewModel().
+	model := testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins().
 		CreateProb("test").
@@ -53,7 +53,7 @@ func TestVarMemorySafety(t *testing.T) {
 }
 
 func TestVarSolVal(t *testing.T) {
-	model := MinimalModel()
+	model := testMinimalModel(t)
 	x := model.AddVar(0, 1, 1, "x", VarTypeBinary)
 	model.AddCons([]Variable{x}, []float64{1}, 1, 1, "cons1")
 	solved := model.Solve()
@@ -91,7 +91,7 @@ func (p redcostPricer) GenerateColumns(model Model, _ PricerPlugin, farkas bool)
 }
 
 func TestVarRedcost(t *testing.T) {
-	model := MinimalModel()
+	model := testMinimalModel(t)
 	model, err := model.SetLongintParam("limits/nodes", 3)
 	if err != nil {
 		t.Fatal(err)

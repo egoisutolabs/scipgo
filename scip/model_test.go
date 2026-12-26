@@ -10,7 +10,7 @@ import (
 )
 
 func TestReadProbFailureBalancesRefcounts(t *testing.T) {
-	model := NewModel().HideOutput().IncludeDefaultPlugins()
+	model := testModel(t).HideOutput().IncludeDefaultPlugins()
 
 	_, err := model.ReadProb(testFile("bad.opb"))
 	if err == nil {
@@ -20,7 +20,7 @@ func TestReadProbFailureBalancesRefcounts(t *testing.T) {
 	// SCIP created variable x1 before the constraint failed. Dropping the
 	// model must not crash from an unbalanced release; the next solve proves
 	// the library still works.
-	solved := mustRead(t, NewModel().
+	solved := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp")).Solve()
 	if solved.Status() != StatusOptimal {
@@ -29,7 +29,7 @@ func TestReadProbFailureBalancesRefcounts(t *testing.T) {
 }
 
 func TestSolveFromLpFile(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp")).Solve()
 
@@ -60,7 +60,7 @@ func TestSolveFromLpFile(t *testing.T) {
 }
 
 func TestSetObjIntegral(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp")).
 		SetObjIntegral().
@@ -74,7 +74,7 @@ func TestSetObjIntegral(t *testing.T) {
 }
 
 func TestSetTimeLimit(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		SetTimeLimit(0).
 		IncludeDefaultPlugins(), testFile("simple.lp")).Solve()
@@ -90,7 +90,7 @@ func TestSetTimeLimit(t *testing.T) {
 }
 
 func TestSetMemoryLimit(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		SetMemoryLimit(0).
 		IncludeDefaultPlugins(), testFile("simple.lp")).Solve()
@@ -103,7 +103,7 @@ func TestSetMemoryLimit(t *testing.T) {
 }
 
 func TestAddVariable(t *testing.T) {
-	model := NewModel().
+	model := testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins().
 		CreateProb("test").
@@ -207,7 +207,7 @@ func TestBuildModelWithFunctions(t *testing.T) {
 }
 
 func TestUnboundedModel(t *testing.T) {
-	model := DefaultModel().Maximize().HideOutput()
+	model := testDefaultModel(t).Maximize().HideOutput()
 	model.AddVar(0, Infinity, 1, "x1", VarTypeInteger)
 	model.AddVar(0, Infinity, 1, "x2", VarTypeInteger)
 
@@ -221,7 +221,7 @@ func TestUnboundedModel(t *testing.T) {
 }
 
 func TestInfeasibleModel(t *testing.T) {
-	model := DefaultModel().Maximize().HideOutput()
+	model := testDefaultModel(t).Maximize().HideOutput()
 	v := model.AddVar(0, 1, 1, "x1", VarTypeInteger)
 	model.AddCons([]Variable{v}, []float64{1}, NegInfinity, -1, "c1")
 
@@ -252,7 +252,7 @@ func TestWriteAndReadLp(t *testing.T) {
 	if err := model.Write(lpFile, "lp", false); err != nil {
 		t.Fatal(err)
 	}
-	readModel := mustRead(t, NewModel().IncludeDefaultPlugins(), lpFile)
+	readModel := mustRead(t, testModel(t).IncludeDefaultPlugins(), lpFile)
 
 	solved := model.Solve()
 	readSolved := readModel.Solve()
@@ -266,7 +266,7 @@ func TestWriteAndReadLp(t *testing.T) {
 }
 
 func TestWriteSymbolicNames(t *testing.T) {
-	model := NewModel().HideOutput().IncludeDefaultPlugins().CreateProb("t").Minimize()
+	model := testModel(t).HideOutput().IncludeDefaultPlugins().CreateProb("t").Minimize()
 	model.AddVar(0, 1, 1, "myvar", VarTypeBinary)
 	dir := t.TempDir()
 	for _, tc := range []struct {
@@ -288,7 +288,7 @@ func TestWriteSymbolicNames(t *testing.T) {
 }
 
 func TestPrintVersion(t *testing.T) {
-	NewModel().PrintVersion()
+	testModel(t).PrintVersion()
 }
 
 func TestFreeTransform(t *testing.T) {
@@ -318,7 +318,7 @@ func TestBestBound(t *testing.T) {
 }
 
 func TestComparison(t *testing.T) {
-	model := NewModel()
+	model := testModel(t)
 	eps := model.Eps()
 	if !model.Eq(1.0, 1-eps) {
 		t.Fatal("1.0 should equal 1-eps")
@@ -347,6 +347,7 @@ func TestThreadSafety(t *testing.T) {
 				IncludeDefaultPlugins().
 				CreateProb("test").
 				Maximize()
+			defer model.Free()
 			x1 := model.AddVar(0, Infinity, 3, "x1", VarTypeInteger)
 			x2 := model.AddVar(0, Infinity, 4, "x2", VarTypeInteger)
 			model.AddCons([]Variable{x1, x2}, []float64{2, 1}, NegInfinity, 100, "c1")
@@ -362,7 +363,7 @@ func TestThreadSafety(t *testing.T) {
 }
 
 func TestVarByIndexAfterSolve(t *testing.T) {
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.lp")).Solve()
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.lp")).Solve()
 	for _, v := range model.Vars() {
 		got, ok := model.Var(v.Index())
 		if !ok || got.Name() != v.Name() {
@@ -372,10 +373,19 @@ func TestVarByIndexAfterSolve(t *testing.T) {
 }
 
 func TestGCFinalizerCleanup(t *testing.T) {
+	snapshot := collectLeaks(t)
 	// Create and solve many models, dropping them immediately, and force GC
 	// in between to exercise the Scip finalizer (release + SCIPfree).
 	for i := 0; i < 25; i++ {
-		model := createTestModel(t)
+		model := NewModel().
+			HideOutput().
+			IncludeDefaultPlugins().
+			CreateProb("test").
+			Maximize()
+		x1 := model.AddVar(0, Infinity, 3, "x1", VarTypeInteger)
+		x2 := model.AddVar(0, Infinity, 4, "x2", VarTypeInteger)
+		model.AddCons([]Variable{x1, x2}, []float64{2, 1}, NegInfinity, 100, "c1")
+		model.AddCons([]Variable{x1, x2}, []float64{1, 2}, NegInfinity, 80, "c2")
 		solved := model.Solve()
 		if solved.Status() != StatusOptimal {
 			t.Fatalf("iteration %d: got status %v", i, solved.Status())
@@ -384,14 +394,19 @@ func TestGCFinalizerCleanup(t *testing.T) {
 	}
 	runtime.GC()
 	runtime.GC()
+	msgs := leaksNaming(waitForLeak(t, snapshot), "model_test.go")
+	if len(msgs) == 0 {
+		t.Fatal("dropped models produced no leak message naming model_test.go")
+	}
 	// library still usable afterwards
-	if solved := createTestModel(t).Solve(); solved.Status() != StatusOptimal {
+	solved := createTestModel(t).Solve()
+	if solved.Status() != StatusOptimal {
 		t.Fatal("library broken after GC")
 	}
 }
 
 func TestModelFree(t *testing.T) {
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.lp")).Solve()
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.lp")).Solve()
 	model.Free()
 	model.Free() // idempotent
 	if model.scip.raw != nil {

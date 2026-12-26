@@ -3,7 +3,7 @@ package scip
 import "testing"
 
 func TestVarBuilder(t *testing.T) {
-	model := DefaultModel().Maximize()
+	model := testDefaultModel(t).Maximize()
 	x := NewVar().Name("x").Obj(1).ContRange(0, 1).AddTo(model)
 
 	if model.NVars() != 1 {
@@ -19,7 +19,7 @@ func TestVarBuilder(t *testing.T) {
 }
 
 func TestVarBuilderDefaultName(t *testing.T) {
-	model := DefaultModel()
+	model := testDefaultModel(t)
 	x := NewVar().Bin().AddTo(model)
 	if x.Name() != "x0" {
 		t.Fatalf("got name %q, want x0", x.Name())
@@ -27,7 +27,7 @@ func TestVarBuilderDefaultName(t *testing.T) {
 }
 
 func TestConsBuilder(t *testing.T) {
-	model := MinimalModel().HideOutput()
+	model := testMinimalModel(t).HideOutput()
 	v := NewVar().Bin().Obj(1).AddTo(model)
 	c := NewCons().Name("c").Eq(1).Coef(v, 1)
 	if c.lhs != 1 || c.rhs != 1 || len(c.coefs) != 1 || c.coefs[0].Coef != 1 {
@@ -48,7 +48,7 @@ func TestConsBuilder(t *testing.T) {
 }
 
 func TestConsBuilderFlags(t *testing.T) {
-	model := MinimalModel().HideOutput()
+	model := testMinimalModel(t).HideOutput()
 	vars := []Variable{
 		NewVar().Bin().Obj(1).AddTo(model),
 		NewVar().Bin().Obj(1).AddTo(model),

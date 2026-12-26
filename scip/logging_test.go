@@ -58,7 +58,7 @@ func captureFd1(t *testing.T, fn func()) string {
 func TestSetLogWriterCapturesSolve(t *testing.T) {
 	var buf bytes.Buffer
 	stdout := captureFd1(t, func() {
-		model := NewModel().SetLogWriter(&buf).IncludeDefaultPlugins()
+		model := testModel(t).SetLogWriter(&buf).IncludeDefaultPlugins()
 		if _, err := model.ReadProb(testFile("simple.mps")); err != nil {
 			t.Errorf("read: %v", err)
 			return
@@ -82,7 +82,7 @@ func TestSetLogWriterCapturesSolve(t *testing.T) {
 func TestLogLinesAreWhole(t *testing.T) {
 	var mu sync.Mutex
 	var lines []string
-	model := NewModel().SetLogFunc(func(_ LogLevel, line string) {
+	model := testModel(t).SetLogFunc(func(_ LogLevel, line string) {
 		mu.Lock()
 		lines = append(lines, line)
 		mu.Unlock()
@@ -114,7 +114,7 @@ func TestLogLinesAreWhole(t *testing.T) {
 // display/verblevel at zero nothing reaches the sink.
 func TestHideOutputSilencesSink(t *testing.T) {
 	var buf bytes.Buffer
-	model := NewModel().SetLogWriter(&buf).IncludeDefaultPlugins().HideOutput()
+	model := testModel(t).SetLogWriter(&buf).IncludeDefaultPlugins().HideOutput()
 	if _, err := model.ReadProb(testFile("simple.mps")); err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -148,7 +148,7 @@ func (h *recordingHandler) WithGroup(string) slog.Handler      { return h }
 func TestSetLogger(t *testing.T) {
 	h := &recordingHandler{}
 	logger := slog.New(h)
-	model := NewModel().SetLogger(logger).IncludeDefaultPlugins()
+	model := testModel(t).SetLogger(logger).IncludeDefaultPlugins()
 	if _, err := model.ReadProb(testFile("simple.mps")); err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -200,7 +200,7 @@ func TestSetLogger(t *testing.T) {
 // real FILE* go to that file, not through the sink.
 func TestWriteStatsJSONNotRouted(t *testing.T) {
 	var buf bytes.Buffer
-	model := NewModel().SetLogWriter(&buf).IncludeDefaultPlugins()
+	model := testModel(t).SetLogWriter(&buf).IncludeDefaultPlugins()
 	if _, err := model.ReadProb(testFile("simple.mps")); err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestConcurrentSolveWithSink(t *testing.T) {
 // TestSetLogFuncNilRestoresStdout checks the default handler comes back.
 func TestSetLogFuncNilRestoresStdout(t *testing.T) {
 	stdout := captureFd1(t, func() {
-		model := NewModel().SetLogWriter(io.Discard).SetLogFunc(nil).IncludeDefaultPlugins()
+		model := testModel(t).SetLogWriter(io.Discard).SetLogFunc(nil).IncludeDefaultPlugins()
 		if _, err := model.ReadProb(testFile("simple.mps")); err != nil {
 			t.Errorf("read: %v", err)
 			return
@@ -340,7 +340,7 @@ func TestSetErrorLogFunc(t *testing.T) {
 		mu.Unlock()
 	})
 	defer SetErrorLogFunc(nil)
-	model := NewModel().IncludeDefaultPlugins()
+	model := testModel(t).IncludeDefaultPlugins()
 	if _, err := model.SetIntParam("display/nosuchparam", 1); err == nil {
 		t.Fatal("expected an error for the unknown parameter")
 	}
@@ -356,7 +356,7 @@ func TestSetErrorLogFunc(t *testing.T) {
 func TestErrorLogFuncPanic(t *testing.T) {
 	SetErrorLogFunc(func(string) { panic("error sink panicked") })
 	defer SetErrorLogFunc(nil)
-	model := NewModel().IncludeDefaultPlugins()
+	model := testModel(t).IncludeDefaultPlugins()
 	if _, err := model.SetIntParam("display/nosuchparam", 1); err == nil {
 		t.Fatal("expected an error for the unknown parameter")
 	}
@@ -367,7 +367,7 @@ func TestErrorLogFuncPanic(t *testing.T) {
 // FreeTransform brings the model back to the Problem stage and allows it
 // again.
 func TestSetLogFuncStageError(t *testing.T) {
-	model := mustRead(t, NewModel().IncludeDefaultPlugins(), testFile("simple.mps"))
+	model := mustRead(t, testModel(t).IncludeDefaultPlugins(), testFile("simple.mps"))
 	defer model.Free()
 	model.HideOutput().Solve()
 	err := model.TrySetLogFunc(func(LogLevel, string) {})
@@ -382,14 +382,14 @@ func TestSetLogFuncStageError(t *testing.T) {
 	if err := model.TrySetLogger(slog.New(&recordingHandler{})); err == nil {
 		t.Error("TrySetLogger in a transformed stage should fail")
 	}
-	fresh := NewModel().IncludeDefaultPlugins()
+	fresh := testModel(t).IncludeDefaultPlugins()
 	defer fresh.Free()
 	if err := fresh.TrySetLogWriter(nil); err == nil {
 		t.Error("TrySetLogWriter(nil) should fail")
 	}
 	// A dead model reports InvalidCall even when the sink argument is also
 	// invalid: the liveness guard precedes argument validation.
-	dead := NewModel().IncludeDefaultPlugins()
+	dead := testModel(t).IncludeDefaultPlugins()
 	dead.Free()
 	if err := dead.TrySetLogWriter(nil); !errors.Is(err, RetcodeInvalidCall) {
 		t.Errorf("TrySetLogWriter(nil) on freed model = %v, want RetcodeInvalidCall", err)
@@ -422,7 +422,7 @@ func TestSetLogFuncStageError(t *testing.T) {
 func TestSetLogFuncNilFlushesPartialLine(t *testing.T) {
 	var mu sync.Mutex
 	var lines []string
-	model := NewModel().IncludeDefaultPlugins()
+	model := testModel(t).IncludeDefaultPlugins()
 	model.SetLogFunc(func(_ LogLevel, line string) {
 		mu.Lock()
 		lines = append(lines, line)
@@ -462,7 +462,7 @@ func TestSinkFlushArrivalOrder(t *testing.T) {
 // so a callback capturing the Model does not keep it alive after the model
 // is freed.
 func TestFreeReleasesSink(t *testing.T) {
-	model := NewModel().IncludeDefaultPlugins()
+	model := testModel(t).IncludeDefaultPlugins()
 	model.SetLogFunc(func(_ LogLevel, _ string) { _ = model })
 	if model.scip.logSink == nil {
 		t.Fatal("sink not retained before Free")
@@ -479,6 +479,7 @@ func TestFreeReleasesSink(t *testing.T) {
 // cannot root the model through an immortal global map and block its
 // finalizer from ever freeing SCIP.
 func TestDroppedModelDoesNotLeakSink(t *testing.T) {
+	snapshot := collectLeaks(t)
 	install := func() {
 		model := NewModel().IncludeDefaultPlugins()
 		model.SetLogFunc(func(_ LogLevel, _ string) { _ = model }) // captures the model
@@ -498,6 +499,10 @@ func TestDroppedModelDoesNotLeakSink(t *testing.T) {
 		n := len(logSinks.m)
 		logSinks.mu.Unlock()
 		if n == 0 {
+			msgs := leaksNaming(waitForLeak(t, snapshot), "logging_test.go")
+			if len(msgs) == 0 {
+				t.Fatal("dropped model produced no leak message naming logging_test.go")
+			}
 			return
 		}
 		time.Sleep(10 * time.Millisecond)

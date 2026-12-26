@@ -87,7 +87,11 @@ package main
 
 import "github.com/egoisutolabs/scipgo/scip"
 
-func main() { scip.NewModel().PrintVersion() }
+func main() {
+	model := scip.NewModel()
+	defer model.Free()
+	model.PrintVersion()
+}
 ```
 
 ## Docker

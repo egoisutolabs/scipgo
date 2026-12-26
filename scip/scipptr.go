@@ -59,6 +59,9 @@ type Scip struct {
 	varsAddedInSolving []*C.SCIP_VAR
 	mu                 sync.Mutex
 	freed              atomic.Bool
+	// createdAt is the user file:line that allocated this instance, reported
+	// if the finalizer has to free it because Free was never called.
+	createdAt string
 }
 
 // instances maps every live strong instance by its raw pointer, so weak
@@ -140,7 +143,7 @@ func newScip() (*Scip, error) {
 	if err := retcodeError(C.SCIPcreate(&scipPtr)); err != nil {
 		return nil, err
 	}
-	s := &Scip{raw: scipPtr}
+	s := &Scip{raw: scipPtr, createdAt: creationSite()}
 	forgetCopy(scipPtr)         // the address may have belonged to a freed sub-SCIP
 	discardRowsOfOwner(scipPtr) // its stale row entries are dangling: drop, never release
 	instances.Lock()
@@ -151,10 +154,24 @@ func newScip() (*Scip, error) {
 }
 
 // release finalizes the Scip, releasing all captured objects and freeing the
-// SCIP instance (unless weak).
+// SCIP instance (unless weak). A strong instance collected without Free is
+// reported as a leak, then still freed.
 func (s *Scip) release() {
-	defer func() { _ = recover() }() // never panic from a finalizer
-	_ = s.free()
+	leaked := s != nil && !s.weak && !s.freed.Load()
+	site := ""
+	if leaked {
+		site = s.createdAt
+	}
+	// Always free, even if the leak hook panics. Recover around free so a
+	// failure there cannot escape the finalizer; a panicking leak hook is
+	// left unrecovered so a test suite fails loudly on leaks.
+	defer func() {
+		defer func() { _ = recover() }()
+		_ = s.free()
+	}()
+	if leaked {
+		reportLeak(site)
+	}
 }
 
 // free releases the instance; it keeps going past individual release

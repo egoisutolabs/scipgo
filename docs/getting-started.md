@@ -21,6 +21,7 @@ func main() {
 		IncludeDefaultPlugins().  // SCIP's presolvers, heuristics, separators, ...
 		CreateProb("example").
 		Maximize()
+	defer model.Free()
 
 	x := model.AddVar(0, scip.Infinity, 3, "x", scip.VarTypeInteger)
 	y := model.AddVar(0, scip.Infinity, 4, "y", scip.VarTypeInteger)
@@ -34,7 +35,6 @@ func main() {
 	if sol, ok := solved.BestSol(); ok {
 		fmt.Println("x =", sol.Val(x), "y =", sol.Val(y)) // x = 40 y = 20
 	}
-	solved.Free()
 }
 ```
 
@@ -58,8 +58,9 @@ Step by step:
    same model, now in the Solved stage, for chaining.
 6. **Read the answer.** `Status` says how the solve ended, `ObjVal` is the
    best objective found and `BestSol` returns the incumbent, if there is one.
-7. **Release the instance.** `Free` releases SCIP's memory now rather than
-   when the garbage collector gets around to the finalizer.
+7. **Release the instance.** `Free` is the expected path: it releases
+   SCIP's memory now. A model collected without `Free` is reported as a
+   leak and then freed by the finalizer.
 
 ## The builder style
 
@@ -67,6 +68,7 @@ Every constructor also has a fluent builder. The same model reads:
 
 ```go
 model := scip.DefaultModel().HideOutput().Maximize()
+defer model.Free()
 x := scip.NewVar().Name("x").Int().Obj(3).AddTo(model)
 y := scip.NewVar().Name("y").Int().Obj(4).AddTo(model)
 model.Add(
@@ -97,6 +99,7 @@ model, err := scip.NewModel().IncludeDefaultPlugins().ReadProb("instance.mps")
 if err != nil {
 	return err
 }
+defer model.Free()
 solved := model.Solve()
 ```
 
@@ -115,6 +118,7 @@ model := scip.DefaultModel().
 	SetPresolving(scip.ParamSettingAggressive).
 	SetHeuristics(scip.ParamSettingOff).
 	HideOutput()
+defer model.Free()
 ```
 
 Everything else is a SCIP parameter, set by name:

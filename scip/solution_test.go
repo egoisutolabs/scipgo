@@ -3,7 +3,7 @@ package scip
 import "testing"
 
 func TestCreateSol(t *testing.T) {
-	model := NewModel().
+	model := testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins().
 		CreateProb("test").
@@ -48,7 +48,7 @@ func TestCreateSol(t *testing.T) {
 
 func TestCreatePartialSol(t *testing.T) {
 	solveAndCount := func(seed bool) (int, int) {
-		model := NewModel().
+		model := testModel(t).
 			HideOutput().
 			IncludeDefaultPlugins().
 			CreateProb("test").
@@ -102,7 +102,7 @@ func TestCreatePartialSol(t *testing.T) {
 }
 
 func TestAddSolConsumes(t *testing.T) {
-	model := NewModel().HideOutput().IncludeDefaultPlugins().CreateProb("t").Minimize()
+	model := testModel(t).HideOutput().IncludeDefaultPlugins().CreateProb("t").Minimize()
 	x := model.AddVar(0, 1, 1, "x", VarTypeBinary)
 	sol := model.CreateOrigSol()
 	sol.SetVal(x, 1)
@@ -121,7 +121,7 @@ func TestAddSolConsumes(t *testing.T) {
 }
 
 func TestGetSols(t *testing.T) {
-	model := MinimalModel().SetDisplayVerbosity(0).Maximize()
+	model := testMinimalModel(t).SetDisplayVerbosity(0).Maximize()
 	model.Add(NewVar().Bin())
 	solved := model.Solve()
 	sols := solved.GetSols()
@@ -136,7 +136,7 @@ func TestGetSols(t *testing.T) {
 func solvedBestSol(m Model) (Solution, bool) { return m.BestSol() }
 
 func TestSolMethods(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.lp")).Solve()
 

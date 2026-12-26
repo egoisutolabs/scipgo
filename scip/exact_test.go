@@ -6,7 +6,7 @@ import (
 )
 
 func TestExactSolveSimple(t *testing.T) {
-	model := NewModel().
+	model := testModel(t).
 		EnableExactSolving().
 		IncludeDefaultPlugins()
 	defer model.Free()
@@ -38,7 +38,7 @@ func TestExactSolveSimple(t *testing.T) {
 // TestExactSolveP0201 checks a real MIP end to end in exact mode: the
 // rational optimum is MIPLIB's documented value for p0201.
 func TestExactSolveP0201(t *testing.T) {
-	model := NewModel().
+	model := testModel(t).
 		EnableExactSolving().
 		IncludeDefaultPlugins()
 	defer model.Free()
@@ -62,7 +62,7 @@ func TestExactSolveP0201(t *testing.T) {
 // TestEnableExactStageError checks the Init-stage rule is enforced before
 // reaching C.
 func TestEnableExactStageError(t *testing.T) {
-	model := mustRead(t, NewModel().IncludeDefaultPlugins(), testFile("simple.mps"))
+	model := mustRead(t, testModel(t).IncludeDefaultPlugins(), testFile("simple.mps"))
 	defer model.Free()
 	err := model.TryEnableExactSolving(true)
 	if err == nil || asError(t, err).Retcode != RetcodeInvalidCall {
@@ -73,7 +73,7 @@ func TestEnableExactStageError(t *testing.T) {
 // TestValExactRequiresExactMode checks the non-exact case is rejected before
 // reaching C: SCIP has no rational value to report and would crash.
 func TestValExactRequiresExactMode(t *testing.T) {
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.mps"))
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.mps"))
 	defer model.Free()
 	model.Solve()
 	sol, ok := model.BestSol()

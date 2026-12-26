@@ -186,6 +186,10 @@ that, so use the handle inside the callback that created it and not later.
 
 ```go
 model, err := scip.NewModel().IncludeDefaultPlugins().ReadProb("instance.lp")
+if err != nil {
+	return err
+}
+defer model.Free()
 ```
 
 `ReadProb` picks the reader by extension. The formats SCIP's default plugins

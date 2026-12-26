@@ -13,9 +13,11 @@ trailing newline, assembled from the fragments SCIP emits:
 // An io.Writer: each line is written with a newline appended.
 var buf bytes.Buffer
 model := scip.NewModel().SetLogWriter(&buf).IncludeDefaultPlugins()
+defer model.Free()
 
 // A *slog.Logger: info and dialog lines become Info records, warnings Warn records.
 model := scip.NewModel().SetLogger(slog.Default()).IncludeDefaultPlugins()
+defer model.Free()
 
 // A function, with the channel the line came from.
 model := scip.NewModel().SetLogFunc(func(level scip.LogLevel, line string) {
@@ -24,6 +26,7 @@ model := scip.NewModel().SetLogFunc(func(level scip.LogLevel, line string) {
 	}
 	fmt.Println(line)
 }).IncludeDefaultPlugins()
+defer model.Free()
 ```
 
 `LogLevel` distinguishes SCIP's channels: `LogInfo` is the normal solver
@@ -68,7 +71,8 @@ An `io.Writer` you pass must be safe for concurrent use if you use
 are.
 
 A callback that captures its model keeps that model reachable, so release
-the model with `Free` rather than waiting for the finalizer.
+the model with `Free`. A model collected without `Free` is reported as a
+leak and then freed by the finalizer.
 
 ## Error messages
 

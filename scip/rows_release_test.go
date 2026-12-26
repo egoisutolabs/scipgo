@@ -45,7 +45,7 @@ func TestRowsReleasedAfterAdd(t *testing.T) {
 	resetRowCount(t)
 
 	added := 0
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("p0201.mps"))
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("p0201.mps"))
 	defer model.Free()
 	model.Add(NewSeparator(countingSeparator{added: &added}).Name("counting_sepa").Freq(1))
 	model.Solve()
@@ -62,7 +62,7 @@ func TestRowsReleasedAfterAdd(t *testing.T) {
 }
 
 func TestUnaddedRowReleasedAtFreeTransform(t *testing.T) {
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.mps"))
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.mps"))
 	defer model.Free()
 	model.Solve()
 	if _, err := NewRow().Name("never_added").TryAddTo(model); err != nil {
@@ -76,7 +76,7 @@ func TestUnaddedRowReleasedAtFreeTransform(t *testing.T) {
 }
 
 func TestUnaddedRowReleasedAtFree(t *testing.T) {
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.mps"))
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.mps"))
 	model.Solve()
 	if _, err := NewRow().Name("never_added").TryAddTo(model); err != nil {
 		t.Fatalf("create row: %v", err)
@@ -89,7 +89,7 @@ func TestUnaddedRowReleasedAtFree(t *testing.T) {
 }
 
 func TestRowRelease(t *testing.T) {
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.mps"))
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.mps"))
 	defer model.Free()
 	model.Solve()
 	row := NewRow().Name("released").AddTo(model)
@@ -123,7 +123,7 @@ func TestRowRelease(t *testing.T) {
 // docs promise. (A cut SCIP filters away is freed by the add and its handle
 // is undetectably dead — the #20 handle-liveness gap, documented.)
 func TestRetainedRowUsableAfterAdd(t *testing.T) {
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("p0201.mps"))
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("p0201.mps"))
 	defer model.Free()
 	model.Solve()
 	row := NewRow().Name("retained_after_add").Local(true).AddTo(model)
@@ -144,7 +144,7 @@ func TestRowInnerChecksLifetimeAfterTombstonePurge(t *testing.T) {
 	var zero Row
 	expectErrorPanic(t, "zero row", RetcodeInvalidData, func() { zero.Inner() })
 
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.mps")).Solve()
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.mps")).Solve()
 	defer model.Free()
 	released := NewRow().Name("released_before_transform").AddTo(model)
 	if released.Inner() != released.raw {
@@ -179,7 +179,7 @@ func TestRowInnerChecksLifetimeAfterTombstonePurge(t *testing.T) {
 // release, a fresh row — possibly allocated at the recycled address — is
 // usable, while the released handle keeps reporting InvalidCall.
 func TestReleasedRowStaysDeadAcrossReuse(t *testing.T) {
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.mps"))
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.mps"))
 	defer model.Free()
 	model.Solve()
 	a := NewRow().Name("released_a").AddTo(model)
@@ -198,7 +198,7 @@ func TestReleasedRowStaysDeadAcrossReuse(t *testing.T) {
 
 func TestQueryRowsNotReleasable(t *testing.T) {
 	resetRowCount(t)
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.mps"))
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.mps"))
 	defer model.Free()
 	model.Solve()
 	// Rows of the LP reached through a query: the binding did not create
@@ -229,7 +229,7 @@ func TestQueryRowsNotReleasable(t *testing.T) {
 // binding drops its capture, so TryAddCut must not read the row — its
 // name, for the error detail — after the add.
 func TestFilteredCutNotReadAfterRelease(t *testing.T) {
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("p0201.mps"))
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("p0201.mps"))
 	defer model.Free()
 	model.Solve()
 	row := NewRow().Name("filtered_empty_cut").Local(true).AddTo(model)

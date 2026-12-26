@@ -140,6 +140,7 @@ func main() {
 		fmt.Println(err)
 		os.Exit(1)
 	}
+	defer model.Free()
 	model, err = scip.SetParam(model, "misc/usesymmetry", int32(0))
 	if err != nil {
 		fmt.Println(err)

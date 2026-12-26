@@ -9,9 +9,32 @@ const testdata = "../data/test"
 
 func testFile(name string) string { return filepath.Join(testdata, name) }
 
-func createTestModel(t *testing.T) Model {
+// testModel creates a Model that is freed when the test ends. Tests that
+// drop a model on purpose to exercise the finalizer call NewModel directly.
+func testModel(t testing.TB) Model {
 	t.Helper()
-	model := NewModel().
+	m := NewModel()
+	t.Cleanup(m.Free)
+	return m
+}
+
+func testDefaultModel(t testing.TB) Model {
+	t.Helper()
+	m := DefaultModel()
+	t.Cleanup(m.Free)
+	return m
+}
+
+func testMinimalModel(t testing.TB) Model {
+	t.Helper()
+	m := MinimalModel()
+	t.Cleanup(m.Free)
+	return m
+}
+
+func createTestModel(t testing.TB) Model {
+	t.Helper()
+	model := testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins().
 		CreateProb("test").

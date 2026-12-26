@@ -53,6 +53,7 @@ func main() {
 		fmt.Println("Failed to read problem file:", err)
 		os.Exit(1)
 	}
+	defer model.Free()
 	model = model.
 		SetPresolving(scip.ParamSettingOff).
 		SetHeuristics(scip.ParamSettingOff).

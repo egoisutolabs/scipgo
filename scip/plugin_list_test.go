@@ -10,7 +10,7 @@ import (
 // same list. These getters are legal in every stage, including Init; the
 // freed-model case lives in queryCalls.
 func TestBuiltinPluginListing(t *testing.T) {
-	m := NewModel().HideOutput().IncludeDefaultPlugins().CreateProb("plugins")
+	m := testModel(t).HideOutput().IncludeDefaultPlugins().CreateProb("plugins")
 	defer m.Free()
 
 	rule, ok := m.FindBranchRule("relpscost")

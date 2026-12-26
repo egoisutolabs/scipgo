@@ -19,7 +19,7 @@ func TestStatusLimits(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			model := NewModel().HideOutput()
+			model := testModel(t).HideOutput()
 			model, err := SetParam(model, tc.param, tc.value)
 			if err != nil {
 				t.Fatal(err)
@@ -46,7 +46,7 @@ func TestStatusPrimalDualLimit(t *testing.T) {
 		{"dual", "limits/dual", -100000.0, StatusDualLimit},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			model := mustRead(t, NewModel().
+			model := mustRead(t, testModel(t).
 				HideOutput().
 				IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
 			model, err := model.SetIntParam("presolving/maxrounds", 0)
@@ -66,7 +66,7 @@ func TestStatusPrimalDualLimit(t *testing.T) {
 }
 
 func TestStatusUnknown(t *testing.T) {
-	if NewModel().Status() != StatusUnknown {
+	if testModel(t).Status() != StatusUnknown {
 		t.Fatal("fresh model status != Unknown")
 	}
 }

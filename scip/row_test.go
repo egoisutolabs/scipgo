@@ -7,7 +7,7 @@ import (
 
 func rowTestModel(t *testing.T) Model {
 	t.Helper()
-	model := NewModel().
+	model := testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins().
 		CreateProb("test").

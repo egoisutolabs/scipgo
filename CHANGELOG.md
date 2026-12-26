@@ -8,6 +8,9 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `SetLeakFunc` to replace the process-wide hook that reports a `Model`
+  collected without `Free`. The default writes one line to stderr naming
+  where the model was created; passing `nil` restores that default.
 - Presolvers written in Go: the `Presolver` interface, `NewPresolver` and
   `IncludePresolver`. A Go presolver runs in SCIP's presolving rounds and
   reports reductions through the existing `PresolResult`.
@@ -32,6 +35,9 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The finalizer reports a leak before freeing a `Model` collected without
+  `Free`. Step 2 of #24, which would make `Free` the only release path, is
+  still planned separately.
 - The deprecated `Presolver` alias for `PresolverPlugin` is withdrawn.
   `Presolver` is now the interface a Go presolver implements, matching
   the other plugin kinds. Use `PresolverPlugin` for the wrapper.

@@ -39,7 +39,7 @@ func (s *dfsNodeSel) Comp(node1, node2 Node) int {
 func TestDfsNodeSelector(t *testing.T) {
 	ns := &dfsNodeSel{}
 
-	model := NewModel()
+	model := testModel(t)
 	model, err := model.SetLongintParam("limits/nodes", 200)
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +64,7 @@ func TestDfsNodeSelector(t *testing.T) {
 }
 
 func TestFindNodesel(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins(), testFile("simple.mps"))
 

@@ -10,6 +10,7 @@
 // solved with Solve, and queried for solutions and statistics.
 //
 //	model := scip.DefaultModel().Minimize()
+//	defer model.Free()
 //	x := model.AddVar(0, 1, 1, "x", scip.VarTypeBinary)
 //	y := model.AddVar(0, 1, 2, "y", scip.VarTypeBinary)
 //	model.AddCons([]scip.Variable{x, y}, []float64{1, 1}, 1, 1, "c")
@@ -48,8 +49,9 @@
 // solving, plugins and the rest in more depth than this overview.
 //
 // A Model and every handle derived from it belong to one goroutine. SCIP
-// instances are released by a finalizer, or immediately by Model.Free, which
-// is preferable in long-running services. Concurrent solves are serialised
+// instances are released by Model.Free. A model collected without Free is
+// reported as a leak through SetLeakFunc (one line on stderr by default)
+// and then freed by a finalizer. Concurrent solves are serialised
 // across goroutines because SCIP's thread pool is a process-wide global.
 //
 // # Stopping a solve

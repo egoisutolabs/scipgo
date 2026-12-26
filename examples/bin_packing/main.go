@@ -129,6 +129,7 @@ func (knapsackPricer) GenerateColumns(model scip.Model, _ scip.PricerPlugin, far
 // returns the selected items and total profit.
 func solveKnapsack(sizes, profits []float64, capacity float64, decisions *branchingDecisions) ([]int, float64, bool) {
 	model := scip.DefaultModel().HideOutput().Maximize()
+	defer model.Free()
 
 	vars := make([]scip.Variable, 0, len(sizes))
 	for _, profit := range profits {
@@ -292,6 +293,7 @@ func main() {
 		// and branches for minutes)
 		SetObjIntegral().
 		Minimize()
+	defer model.Free()
 	model, err := scip.SetParam(model, "display/freq", int32(1000)) // one log line per 1000 nodes; the Rust original prints every node
 	if err != nil {
 		fmt.Println(err)

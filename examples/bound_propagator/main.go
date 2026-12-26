@@ -30,6 +30,7 @@ func (c capUpper) Propagate(model scip.Model, _ scip.PropagatorPlugin) scip.Prop
 
 func main() {
 	model := scip.DefaultModel().HideOutput().SetPresolving(scip.ParamSettingOff).Maximize()
+	defer model.Free()
 	x := model.AddVar(0, 10, 1, "x", scip.VarTypeInteger)
 	y := model.AddVar(0, 10, 3, "y", scip.VarTypeInteger)
 	// Locks both variables upwards. Without it, SCIP's dualfix propagator

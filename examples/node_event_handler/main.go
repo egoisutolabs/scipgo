@@ -43,6 +43,7 @@ func main() {
 		fmt.Println("failed to read problem:", err)
 		os.Exit(1)
 	}
+	defer model.Free()
 	model, err = scip.SetParam(model.
 		SetHeuristics(scip.ParamSettingOff).
 		SetSeparating(scip.ParamSettingOff).

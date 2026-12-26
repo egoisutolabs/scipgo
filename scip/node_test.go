@@ -34,7 +34,7 @@ func (r nodeDataBranchRule) Execute(model Model, _ BranchRulePlugin, candidates 
 }
 
 func TestNodeAfterSolving(t *testing.T) {
-	model := NewModel()
+	model := testModel(t)
 	model, err := model.SetLongintParam("limits/nodes", 3)
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func (h focusNodeHandler) Execute(model Model, _ EventhdlrPlugin, _ Event) {
 }
 
 func TestNodeAfterBranching(t *testing.T) {
-	model := NewModel()
+	model := testModel(t)
 	model, err := model.SetLongintParam("limits/nodes", 3)
 	if err != nil {
 		t.Fatal(err)

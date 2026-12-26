@@ -7,7 +7,7 @@ import (
 )
 
 func TestSetStrParam(t *testing.T) {
-	model := NewModel().HideOutput()
+	model := testModel(t).HideOutput()
 	if _, err := model.SetStrParam("visual/vbcfilename", "ignored/test.vbc"); err != nil {
 		t.Fatal(err)
 	}
@@ -17,7 +17,7 @@ func TestSetStrParam(t *testing.T) {
 }
 
 func TestSetHeursPresolvingSeparation(t *testing.T) {
-	model := mustRead(t, NewModel().
+	model := mustRead(t, testModel(t).
 		HideOutput().
 		SetHeuristics(ParamSettingAggressive).
 		SetPresolving(ParamSettingFast).
@@ -29,7 +29,7 @@ func TestSetHeursPresolvingSeparation(t *testing.T) {
 }
 
 func TestSetBoolParam(t *testing.T) {
-	model := NewModel().HideOutput()
+	model := testModel(t).HideOutput()
 	if _, err := model.SetBoolParam("display/allviols", true); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestSetBoolParam(t *testing.T) {
 }
 
 func TestSetIntParam(t *testing.T) {
-	_, err := NewModel().HideOutput().SetIntParam("display/verblevel", -1)
+	_, err := testModel(t).HideOutput().SetIntParam("display/verblevel", -1)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -49,7 +49,7 @@ func TestSetIntParam(t *testing.T) {
 }
 
 func TestSetRealParam(t *testing.T) {
-	model := NewModel().HideOutput()
+	model := testModel(t).HideOutput()
 	if _, err := model.SetRealParam("limits/time", 0); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestSetRealParam(t *testing.T) {
 }
 
 func TestSetCharParam(t *testing.T) {
-	model := NewModel().HideOutput()
+	model := testModel(t).HideOutput()
 	if _, err := model.SetCharParam("lp/initalgorithm", 'd'); err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestSetCharParam(t *testing.T) {
 }
 
 func TestTrySetCharParam(t *testing.T) {
-	model := NewModel().HideOutput()
+	model := testModel(t).HideOutput()
 	model, err := model.TrySetCharParam("lp/pricing", 'f')
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func TestTrySetCharParam(t *testing.T) {
 }
 
 func TestCharParamWrongType(t *testing.T) {
-	model := NewModel().HideOutput()
+	model := testModel(t).HideOutput()
 	if _, err := model.SetCharParam("visual/vbcfilename", 'd'); !errors.Is(err, RetcodeParameterWrongType) || asError(t, err).Op != "SetCharParam" || asError(t, err).Detail != "visual/vbcfilename" {
 		t.Fatalf("char on string param: %v", err)
 	}
@@ -97,14 +97,14 @@ func TestCharParamWrongType(t *testing.T) {
 }
 
 func TestCharParamWrongVal(t *testing.T) {
-	_, err := NewModel().HideOutput().SetCharParam("lp/pricing", 'z')
+	_, err := testModel(t).HideOutput().SetCharParam("lp/pricing", 'z')
 	if !errors.Is(err, RetcodeParameterWrongVal) || asError(t, err).Op != "SetCharParam" {
 		t.Fatalf("got %v, want ParameterWrongVal", err)
 	}
 }
 
 func TestCharParamFreed(t *testing.T) {
-	model := NewModel().HideOutput()
+	model := testModel(t).HideOutput()
 	model.Free()
 	if _, err := model.TrySetCharParam("lp/pricing", 'd'); !errors.Is(err, RetcodeInvalidCall) || asError(t, err).Op != "SetCharParam" {
 		t.Fatalf("TrySetCharParam freed: %v", err)
@@ -119,13 +119,13 @@ func TestCharParamFreed(t *testing.T) {
 }
 
 func TestCharParamPanic(t *testing.T) {
-	model := NewModel().HideOutput()
+	model := testModel(t).HideOutput()
 	defer model.Free()
 	expectErrorPanic(t, "unknown char param", RetcodeParameterUnknown, func() { model.CharParam("no/such") })
 }
 
 func TestSetParamAllStates(t *testing.T) {
-	model := NewModel()
+	model := testModel(t)
 	model, _ = model.SetIntParam("display/verblevel", 0)
 	model = model.IncludeDefaultPlugins()
 	model, _ = model.SetIntParam("display/verblevel", 0)
@@ -136,7 +136,7 @@ func TestSetParamAllStates(t *testing.T) {
 }
 
 func TestGenericParams(t *testing.T) {
-	model := NewModel().
+	model := testModel(t).
 		HideOutput().
 		IncludeDefaultPlugins().
 		CreateProb("test").
@@ -160,7 +160,7 @@ func TestGenericParams(t *testing.T) {
 }
 
 func TestParamTypes(t *testing.T) {
-	model := DefaultModel()
+	model := testDefaultModel(t)
 
 	var v int64
 	if err := GetParam(model, "constraints/components/nodelimit", &v); err != nil || v != 10000 {
@@ -191,7 +191,7 @@ func TestParamTypes(t *testing.T) {
 }
 
 func TestSetParamIntOverflow(t *testing.T) {
-	if _, err := SetParam(NewModel(), "limits/nodes", int(math.MaxInt32)+1); err == nil {
+	if _, err := SetParam(testModel(t), "limits/nodes", int(math.MaxInt32)+1); err == nil {
 		t.Fatal("expected overflow error")
 	}
 }
@@ -226,7 +226,7 @@ func TestGetParamErrorIsError(t *testing.T) {
 // an ASCII value is a char only when the parameter itself is a char; the
 // same bits sent to an integer parameter stay an integer.
 func TestGenericCharParam(t *testing.T) {
-	model := NewModel().HideOutput()
+	model := testModel(t).HideOutput()
 	defer model.Free()
 
 	model, err := SetParam(model, "lp/pricing", byte('s'))
