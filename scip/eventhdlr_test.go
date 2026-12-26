@@ -65,8 +65,9 @@ func TestInternalEventhdlr(t *testing.T) {
 	model.Solve()
 }
 
-func branchingCatchModel() (Model, Variable, Variable) {
-	model := MinimalModel().HideOutput().Maximize()
+func branchingCatchModel(t *testing.T) (Model, Variable, Variable) {
+	t.Helper()
+	model := testMinimalModel(t).HideOutput().Maximize()
 	x := model.AddVar(0, 1, 1, "x", VarTypeBinary)
 	y := model.AddVar(0, 1, 1, "y", VarTypeBinary)
 	model.AddCons([]Variable{x, y}, []float64{1, 1}, NegInfinity, 1.5, "cap")
@@ -134,7 +135,7 @@ func (h *boundCatchHdlr) Execute(model Model, hdlr EventhdlrPlugin, event Event)
 
 func TestCatchVarEventDeliversBoundEvents(t *testing.T) {
 	h := &boundCatchHdlr{}
-	model, _, _ := branchingCatchModel()
+	model, _, _ := branchingCatchModel(t)
 	model.Add(NewEventhdlr(h).Name("boundcatch"))
 	model.Solve()
 	if h.boundHits < 1 {
@@ -147,7 +148,7 @@ func TestCatchVarEventDeliversBoundEvents(t *testing.T) {
 
 func TestDropVarEventStopsDelivery(t *testing.T) {
 	h := &boundCatchHdlr{dropAfter: 1}
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
 	model, err := model.SetLongintParam("limits/nodes", 40)
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +188,7 @@ func (h *nativeCatchHdlr) Execute(model Model, _ EventhdlrPlugin, event Event) {
 
 func TestCatchVarEventRejectsNativeHandler(t *testing.T) {
 	h := &nativeCatchHdlr{}
-	model, _, _ := branchingCatchModel()
+	model, _, _ := branchingCatchModel(t)
 	model.Add(NewEventhdlr(h).Name("nativereject"))
 	model.Solve()
 	if h.err == nil || !errors.Is(h.err, RetcodeInvalidData) {
@@ -199,7 +200,7 @@ func TestCatchVarEventRejectsNativeHandler(t *testing.T) {
 }
 
 func TestCatchVarEventRejectsOriginalAndGlobalMask(t *testing.T) {
-	model, x, _ := branchingCatchModel()
+	model, x, _ := branchingCatchModel(t)
 	h := &boundCatchHdlr{orig: x}
 	model.Add(NewEventhdlr(h).Name("boundreject"))
 	model.Solve()
@@ -230,7 +231,7 @@ func TestCatchVarEventRejectsOriginalAndGlobalMask(t *testing.T) {
 
 func TestOutstandingCatchesDroppedAtExitsol(t *testing.T) {
 	h := &boundCatchHdlr{leaveCatch: true}
-	model, _, _ := branchingCatchModel()
+	model, _, _ := branchingCatchModel(t)
 	model.Add(NewEventhdlr(h).Name("boundleave"))
 	model.Solve()
 	if !h.caught {
@@ -297,7 +298,7 @@ func (agingCutSeparator) ExecuteLP(model Model, sep SeparatorPlugin) SeparationR
 
 func TestRowCatchSurvivesRowFreeAndExitsol(t *testing.T) {
 	h := &rowCatchHdlr{}
-	model := MinimalModel().HideOutput().Maximize()
+	model := testMinimalModel(t).HideOutput().Maximize()
 	model = model.SetSeparating(ParamSettingDefault)
 	x := model.AddVar(0, 1, 1, "x", VarTypeBinary)
 	y := model.AddVar(0, 1, 1, "y", VarTypeBinary)
@@ -337,7 +338,7 @@ func (h *copyCatchHdlr) Copy() any { return &copyCatchHdlr{} }
 
 func TestCopyableHandlerRetainedCatchesConcurrent(t *testing.T) {
 	h := &copyCatchHdlr{}
-	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
 	model.Add(NewEventhdlr(h).Name("copycatch"))
 	model, err := model.SetIntParam("parallel/maxnthreads", 2)
 	if err != nil {
