@@ -195,6 +195,9 @@ func forgetCopy(scip *C.SCIP) {
 // from a copy that missed its callbacks carries dangling rows, which must
 // be discarded, not released through the fresh instance.
 func copyDies(scip *C.SCIP) {
+	// Outstanding per-object catches refer to this instance's variables and
+	// rows; forget them without C calls now that the copy is going away.
+	clearCatchesOf(scip)
 	// The copy's incarnation must be read before forgetCopy drops it: the
 	// copy's own rows carry that number, and after the drop it reads 0 and
 	// would be mistaken for the main instance's.
@@ -488,8 +491,28 @@ func GoBranchExecLp(scip *C.SCIP, branchrule *C.SCIP_BRANCHRULE, allowaddcons C.
 func GoEventhdlrFree(scip *C.SCIP, eventhdlr *C.SCIP_EVENTHDLR) (ret C.SCIP_RETCODE) {
 	ret = C.SCIP_ERROR
 	defer catchPanic(scip, "eventhdlr", uintptr(C.scipgo_eventhdlrId(eventhdlr)))
+	clearHandlerCatches(eventhdlr)
 	plugins.del(uintptr(C.scipgo_eventhdlrId(eventhdlr)))
 	copyDies(scip)
+	ret = C.SCIP_OKAY
+	return
+}
+
+//export GoEventhdlrExitsol
+func GoEventhdlrExitsol(scip *C.SCIP, eventhdlr *C.SCIP_EVENTHDLR) (ret C.SCIP_RETCODE) {
+	ret = C.SCIP_ERROR
+	defer catchPanic(scip, "eventhdlr", uintptr(C.scipgo_eventhdlrId(eventhdlr)))
+	ret = dropHandlerCatches(scip, eventhdlr)
+	return
+}
+
+//export GoEventhdlrDelete
+func GoEventhdlrDelete(scip *C.SCIP, eventhdlr *C.SCIP_EVENTHDLR, eventdata **C.SCIP_EVENTDATA) (ret C.SCIP_RETCODE) {
+	ret = C.SCIP_ERROR
+	defer catchPanic(scip, "eventhdlr", uintptr(C.scipgo_eventhdlrId(eventhdlr)))
+	if eventdata != nil && *eventdata != nil {
+		forgetCatch(uintptr(C.scipgo_eventdataToken(*eventdata)))
+	}
 	ret = C.SCIP_OKAY
 	return
 }
@@ -532,6 +555,7 @@ func GoEventhdlrExec(scip *C.SCIP, eventhdlr *C.SCIP_EVENTHDLR, event *C.SCIP_EV
 	}
 	sh := EventhdlrPlugin{raw: eventhdlr, scip: model.scip}
 	ev := Event{raw: event, scip: model.scip}
+	_ = eventdata // per-object catches carry a table token; Execute sees the Event
 	hdlr.Execute(model, sh, ev)
 	ret = C.SCIP_OKAY
 	return

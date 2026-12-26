@@ -8,6 +8,13 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Per-variable and per-row event catches: `EventhdlrPlugin.CatchVarEvent`,
+  `DropVarEvent`, `CatchRowEvent` and `DropRowEvent`, with `Try*` forms.
+  Bound, objective, domain and row-change events now reach `Execute`.
+  `Event.Row` returns the row of a row event, and `Event.Var` covers every
+  per-variable event type. Outstanding catches are dropped when the solve
+  exits; a catch whose object SCIP freed is forgotten. Catches are
+  accepted only on handlers registered through the binding.
 - `SetLeakFunc` to replace the process-wide hook that reports a `Model`
   collected without `Free`. The default writes one line to stderr naming
   where the model was created; passing `nil` restores that default.

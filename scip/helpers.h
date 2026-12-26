@@ -11,6 +11,9 @@
    the void* plugin-data slots, so the Go GC never sees a fake pointer. */
 uintptr_t scipgo_branchruleId(SCIP_BRANCHRULE* branchrule);
 uintptr_t scipgo_eventhdlrId(SCIP_EVENTHDLR* eventhdlr);
+/* Catch tokens travel as uintptr_t in SCIP_EVENTDATA*; only C holds them. */
+SCIP_EVENTDATA* scipgo_eventdataFromToken(uintptr_t token);
+uintptr_t scipgo_eventdataToken(SCIP_EVENTDATA* data);
 uintptr_t scipgo_nodeselId(SCIP_NODESEL* nodesel);
 uintptr_t scipgo_pricerId(SCIP_PRICER* pricer);
 uintptr_t scipgo_heurId(SCIP_HEUR* heur);

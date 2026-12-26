@@ -5,7 +5,10 @@ package scip
 */
 import "C"
 
-import "runtime"
+import (
+	"fmt"
+	"runtime"
+)
 
 // Eventhdlr is the interface used to define custom event handlers.
 type Eventhdlr interface {
@@ -120,9 +123,19 @@ func (e Event) Inner() *C.SCIP_EVENT { return e.raw }
 // EventType returns the event type of the event.
 func (e Event) EventType() EventMask { return EventMask(C.SCIPeventGetType(e.raw)) }
 
+// eventMaskCatchVar is the set of bits SCIPcatchVarEvent accepts: SCIP's
+// VARCHANGED, which is the binding's VarChanged plus ImplTypeChanged.
+const eventMaskCatchVar = EventMaskVarChanged | EventMaskImplTypeChanged
+
+// eventMaskCatchRow is the set of bits SCIPcatchRowEvent accepts: coefficient,
+// constant and side changes. Row added/deleted events are global.
+const eventMaskCatchRow = EventMaskRowChanged
+
 // Var returns the associated variable for a variable event, if any.
 func (e Event) Var() (Variable, bool) {
-	if e.EventType().Matches(EventMaskVarEvent | EventMaskVarFixed | EventMaskVarDeleted) {
+	if e.EventType().Matches(EventMaskVarEvent | EventMaskVarFixed | EventMaskVarDeleted |
+		EventMaskDomChanged | EventMaskObjChanged | EventMaskTypeChanged | EventMaskImplAdded |
+		EventMaskVarUnlocked | EventMaskImplTypeChanged) {
 		varPtr := C.SCIPeventGetVar(e.raw)
 		if varPtr == nil {
 			return Variable{}, false
@@ -130,4 +143,217 @@ func (e Event) Var() (Variable, bool) {
 		return e.scip.newVar(varPtr), true
 	}
 	return Variable{}, false
+}
+
+// Row returns the associated row for a row event, if any. The handle is
+// callback-scoped, like other query rows: SCIP may free the row once it
+// leaves the LP and the cut pool.
+func (e Event) Row() (Row, bool) {
+	if e.EventType().Matches(EventMaskRowEvent) {
+		rowPtr := C.SCIPeventGetRow(e.raw)
+		if rowPtr == nil {
+			return Row{}, false
+		}
+		return e.scip.newRow(rowPtr), true
+	}
+	return Row{}, false
+}
+
+// TryCatchVarEvent delivers events in mask for the transformed variable v to
+// this handler. mask must contain only per-variable bits
+// (EventMaskVarChanged, including EventMaskVarDeleted and
+// EventMaskImplTypeChanged). The binding drops every outstanding catch at
+// the end of the solve.
+func (h EventhdlrPlugin) TryCatchVarEvent(v Variable, mask EventMask) error {
+	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	if err := h.checkCatchReady("CatchVarEvent"); err != nil {
+		return err
+	}
+	if err := h.checkVarArg("CatchVarEvent", v); err != nil {
+		return err
+	}
+	if err := h.checkCatchMask("CatchVarEvent", mask, eventMaskCatchVar, "variable"); err != nil {
+		return err
+	}
+	token := nextCatchToken()
+	rc := C.SCIPcatchVarEvent(h.scip.raw, v.raw, C.SCIP_EVENTTYPE(mask), h.raw,
+		C.scipgo_eventdataFromToken(C.uintptr_t(token)), nil)
+	if err := h.wrapCatch("CatchVarEvent", rc, v.safeName()); err != nil {
+		return err
+	}
+	rememberCatch(h.raw, h.scip.raw, catchEntry{kind: catchVar, varp: v.raw, mask: mask, token: token})
+	return nil
+}
+
+// CatchVarEvent is TryCatchVarEvent; it panics on failure.
+func (h EventhdlrPlugin) CatchVarEvent(v Variable, mask EventMask) {
+	must(h.TryCatchVarEvent(v, mask))
+}
+
+// TryDropVarEvent stops delivering events in mask for v to this handler.
+// mask must match a catch this handler still holds on v.
+func (h EventhdlrPlugin) TryDropVarEvent(v Variable, mask EventMask) error {
+	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	if err := h.checkCatchReady("DropVarEvent"); err != nil {
+		return err
+	}
+	if err := h.checkVarArg("DropVarEvent", v); err != nil {
+		return err
+	}
+	if err := h.checkCatchMask("DropVarEvent", mask, eventMaskCatchVar, "variable"); err != nil {
+		return err
+	}
+	entry, ok := findCatch(h.raw, catchVar, v.raw, nil, mask)
+	if !ok {
+		return h.catchErr("DropVarEvent", RetcodeInvalidData, "no matching variable catch")
+	}
+	rc := C.SCIPdropVarEvent(h.scip.raw, v.raw, C.SCIP_EVENTTYPE(mask), h.raw,
+		C.scipgo_eventdataFromToken(C.uintptr_t(entry.token)), -1)
+	if err := h.wrapCatch("DropVarEvent", rc, v.safeName()); err != nil {
+		return err
+	}
+	forgetCatch(entry.token)
+	return nil
+}
+
+// DropVarEvent is TryDropVarEvent; it panics on failure.
+func (h EventhdlrPlugin) DropVarEvent(v Variable, mask EventMask) {
+	must(h.TryDropVarEvent(v, mask))
+}
+
+// TryCatchRowEvent delivers events in mask for row r to this handler. mask
+// must contain only per-row bits (EventMaskRowChanged). The binding drops
+// every outstanding catch at the end of the solve, and forgets a catch
+// whose row SCIP frees earlier.
+func (h EventhdlrPlugin) TryCatchRowEvent(r Row, mask EventMask) error {
+	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	if err := h.checkCatchReady("CatchRowEvent"); err != nil {
+		return err
+	}
+	if err := h.checkRowArg("CatchRowEvent", r); err != nil {
+		return err
+	}
+	if err := h.checkCatchMask("CatchRowEvent", mask, eventMaskCatchRow, "row"); err != nil {
+		return err
+	}
+	token := nextCatchToken()
+	rc := C.SCIPcatchRowEvent(h.scip.raw, r.raw, C.SCIP_EVENTTYPE(mask), h.raw,
+		C.scipgo_eventdataFromToken(C.uintptr_t(token)), nil)
+	if err := h.wrapCatch("CatchRowEvent", rc, rowCatchDetail(r)); err != nil {
+		return err
+	}
+	rememberCatch(h.raw, h.scip.raw, catchEntry{kind: catchRow, rowp: r.raw, mask: mask, token: token})
+	return nil
+}
+
+// CatchRowEvent is TryCatchRowEvent; it panics on failure.
+func (h EventhdlrPlugin) CatchRowEvent(r Row, mask EventMask) {
+	must(h.TryCatchRowEvent(r, mask))
+}
+
+// TryDropRowEvent stops delivering events in mask for r to this handler.
+// mask must match a catch this handler still holds on r.
+func (h EventhdlrPlugin) TryDropRowEvent(r Row, mask EventMask) error {
+	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	if err := h.checkCatchReady("DropRowEvent"); err != nil {
+		return err
+	}
+	if err := h.checkRowArg("DropRowEvent", r); err != nil {
+		return err
+	}
+	if err := h.checkCatchMask("DropRowEvent", mask, eventMaskCatchRow, "row"); err != nil {
+		return err
+	}
+	entry, ok := findCatch(h.raw, catchRow, nil, r.raw, mask)
+	if !ok {
+		return h.catchErr("DropRowEvent", RetcodeInvalidData, "no matching row catch")
+	}
+	rc := C.SCIPdropRowEvent(h.scip.raw, r.raw, C.SCIP_EVENTTYPE(mask), h.raw,
+		C.scipgo_eventdataFromToken(C.uintptr_t(entry.token)), -1)
+	if err := h.wrapCatch("DropRowEvent", rc, rowCatchDetail(r)); err != nil {
+		return err
+	}
+	forgetCatch(entry.token)
+	return nil
+}
+
+// DropRowEvent is TryDropRowEvent; it panics on failure.
+func (h EventhdlrPlugin) DropRowEvent(r Row, mask EventMask) {
+	must(h.TryDropRowEvent(r, mask))
+}
+
+func (h EventhdlrPlugin) checkCatchReady(op string) error {
+	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	if e := handleErr(op, "EventhdlrPlugin", h.raw != nil, h.scip, genNone, true, nil); e != nil {
+		return e
+	}
+	// Native handlers store their own EVENTHDLRDATA and dereference it in
+	// EVENTEXEC. Catch tokens are binding integers, so a catch on a handler
+	// that FindEventhdlr returned for a SCIP plugin would crash on delivery.
+	id := uintptr(C.scipgo_eventhdlrId(h.raw))
+	item, _ := plugins.entry(id)
+	if _, ok := item.(Eventhdlr); !ok || plugins.owner(id) != h.scip.raw {
+		return h.catchErr(op, RetcodeInvalidData, "native event handler; catch events only on a Go handler")
+	}
+	if st := h.scip.stage(); !stagesCatchEvent.has(st) {
+		return h.catchErr(op, RetcodeInvalidCall, "not permitted in this stage")
+	}
+	return nil
+}
+
+func (h EventhdlrPlugin) checkVarArg(op string, v Variable) error {
+	if e := handleErr(op, "Variable", v.raw != nil, v.scip, v.gen, v.orig, h.scip); e != nil {
+		return e
+	}
+	if v.orig {
+		return h.catchErr(op, RetcodeInvalidData, "original variable; use the transformed handle")
+	}
+	return nil
+}
+
+func (h EventhdlrPlugin) checkRowArg(op string, r Row) error {
+	if e := handleErr(op, "Row", r.raw != nil, r.scip, r.gen, false, h.scip); e != nil {
+		return e
+	}
+	if err := r.deadRowErr(op); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (h EventhdlrPlugin) checkCatchMask(op string, mask, allowed EventMask, kind string) error {
+	if mask&allowed == 0 {
+		return h.catchErr(op, RetcodeInvalidData, fmt.Sprintf("mask %#x has no %s-event bits", uint64(mask), kind))
+	}
+	if stray := mask &^ allowed; stray != 0 {
+		return h.catchErr(op, RetcodeInvalidData, fmt.Sprintf("stray event bits %#x", uint64(stray)))
+	}
+	return nil
+}
+
+func (h EventhdlrPlugin) catchErr(op string, rc Retcode, detail string) error {
+	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	stage := StageFree
+	if h.scip != nil {
+		stage = h.scip.stage()
+	}
+	return &Error{Op: op, Stage: stage, Retcode: rc, Detail: detail}
+}
+
+func (h EventhdlrPlugin) wrapCatch(op string, rc C.SCIP_RETCODE, detail string) error {
+	err := retcodeError(rc)
+	if err == nil {
+		return nil
+	}
+	return h.catchErr(op, err.(Retcode), detail)
+}
+
+func rowCatchDetail(r Row) string {
+	if e := handleErr("Row.Name", "Row", r.raw != nil, r.scip, r.gen, false, nil); e != nil {
+		return "<" + e.Detail + ">"
+	}
+	if err := r.deadRowErr("Row.Name"); err != nil {
+		return "<released Row>"
+	}
+	return r.Name()
 }
