@@ -69,8 +69,10 @@ thread pool is a process-wide global that each instance creates and
 destroys. Several models may still use `SolveConcurrent` over the process
 lifetime.
 
-**Things scipgo adds** that have no russcip counterpart: Go propagators
-(`Propagator`, `NewPropagator`), Go presolvers (`Presolver`,
+**Things scipgo adds** that have no russcip counterpart: per-variable and
+per-row event catches (`CatchVarEvent`, `CatchRowEvent` and the matching
+`Drop*` methods) with automatic drop at the end of the solve; Go
+propagators (`Propagator`, `NewPropagator`), Go presolvers (`Presolver`,
 `NewPresolver`) and `TightenVarLb` / `TightenVarUb`;
 `Interrupt`,
 `SolveContext` and `SolveConcurrentContext`; per-model log routing with

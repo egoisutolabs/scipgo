@@ -7,6 +7,8 @@
 
 uintptr_t scipgo_branchruleId(SCIP_BRANCHRULE* branchrule) { return (uintptr_t)SCIPbranchruleGetData(branchrule); }
 uintptr_t scipgo_eventhdlrId(SCIP_EVENTHDLR* eventhdlr) { return (uintptr_t)SCIPeventhdlrGetData(eventhdlr); }
+SCIP_EVENTDATA* scipgo_eventdataFromToken(uintptr_t token) { return (SCIP_EVENTDATA*)token; }
+uintptr_t scipgo_eventdataToken(SCIP_EVENTDATA* data) { return (uintptr_t)data; }
 uintptr_t scipgo_nodeselId(SCIP_NODESEL* nodesel) { return (uintptr_t)SCIPnodeselGetData(nodesel); }
 uintptr_t scipgo_pricerId(SCIP_PRICER* pricer) { return (uintptr_t)SCIPpricerGetData(pricer); }
 uintptr_t scipgo_heurId(SCIP_HEUR* heur) { return (uintptr_t)SCIPheurGetData(heur); }
@@ -57,6 +59,16 @@ static SCIP_DECL_EVENTEXEC(scipgo_eventexec)
     return GoEventhdlrExec(scip, eventhdlr, event, eventdata);
 }
 
+static SCIP_DECL_EVENTEXITSOL(scipgo_eventexitsol)
+{
+    return GoEventhdlrExitsol(scip, eventhdlr);
+}
+
+static SCIP_DECL_EVENTDELETE(scipgo_eventdelete)
+{
+    return GoEventhdlrDelete(scip, eventhdlr, eventdata);
+}
+
 static SCIP_DECL_EVENTCOPY(scipgo_eventcopy)
 {
     return GoEventhdlrCopy(scip, eventhdlr);
@@ -66,7 +78,8 @@ SCIP_RETCODE scipgo_includeEventhdlr(SCIP* scip, const char* name, const char* d
     int hascopy, uintptr_t data)
 {
     return SCIPincludeEventhdlr(scip, name, desc, hascopy ? scipgo_eventcopy : NULL,
-        scipgo_eventfree, scipgo_eventinit, NULL, NULL, NULL, NULL, scipgo_eventexec, (void*)data);
+        scipgo_eventfree, scipgo_eventinit, NULL, NULL, scipgo_eventexitsol,
+        scipgo_eventdelete, scipgo_eventexec, (void*)data);
 }
 
 /* -------------------------------- nodesel ------------------------------- */

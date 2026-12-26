@@ -1,7 +1,9 @@
 package scip
 
 import (
+	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -50,6 +52,9 @@ func (h internalSCIPEventHdlrTester) Execute(_ Model, eventhdlr EventhdlrPlugin,
 	if _, ok := event.Var(); ok {
 		h.t.Error("expected no variable for LP/node event")
 	}
+	if _, ok := event.Row(); ok {
+		h.t.Error("expected no row for LP/node event")
+	}
 }
 
 func TestInternalEventhdlr(t *testing.T) {
@@ -58,4 +63,255 @@ func TestInternalEventhdlr(t *testing.T) {
 		IncludeDefaultPlugins(), testFile("simple.lp"))
 	model.Add(NewEventhdlr(internalSCIPEventHdlrTester{t: t}).Name("InternalSCIPEventHdlrTester"))
 	model.Solve()
+}
+
+func branchingCatchModel() (Model, Variable, Variable) {
+	model := MinimalModel().HideOutput().Maximize()
+	x := model.AddVar(0, 1, 1, "x", VarTypeBinary)
+	y := model.AddVar(0, 1, 1, "y", VarTypeBinary)
+	model.AddCons([]Variable{x, y}, []float64{1, 1}, NegInfinity, 1.5, "cap")
+	return model, x, y
+}
+
+// boundCatchHdlr catches bound-tightening events on every transformed
+// variable from the first node event.
+type boundCatchHdlr struct {
+	caught     bool
+	boundHits  int
+	liveTrans  bool
+	dropAfter  int
+	dropped    bool
+	afterDrop  int
+	orig       Variable
+	origErr    error
+	globalErr  error
+	strayErr   error
+	stageErr   error
+	leaveCatch bool
+}
+
+func (h *boundCatchHdlr) GetEventMask() EventMask {
+	// Global catch only; bound events arrive through CatchVarEvent.
+	return EventMaskNodeFocused
+}
+
+func (h *boundCatchHdlr) Execute(model Model, hdlr EventhdlrPlugin, event Event) {
+	switch {
+	case event.EventType().Matches(EventMaskNodeFocused):
+		if h.dropAfter > 0 && h.caught && h.boundHits > 0 && !h.dropped {
+			for _, v := range model.Vars() {
+				hdlr.DropVarEvent(v, EventMaskBoundTightened)
+			}
+			h.dropped = true
+			return
+		}
+		if h.caught {
+			return
+		}
+		h.caught = true
+		if h.orig.Inner() != nil {
+			h.origErr = hdlr.TryCatchVarEvent(h.orig, EventMaskBoundTightened)
+		}
+		if vars := model.Vars(); len(vars) > 0 {
+			h.globalErr = hdlr.TryCatchVarEvent(vars[0], EventMaskNodeFocused)
+			h.strayErr = hdlr.TryCatchVarEvent(vars[0], EventMaskBoundTightened|EventMaskNodeFocused)
+		}
+		for _, v := range model.Vars() {
+			hdlr.CatchVarEvent(v, EventMaskBoundTightened)
+		}
+	case event.EventType().Matches(EventMaskBoundTightened):
+		if h.dropped {
+			h.afterDrop++
+			return
+		}
+		h.boundHits++
+		if v, ok := event.Var(); ok && v.IsTransformed() {
+			_ = v.Name()
+			h.liveTrans = true
+		}
+	}
+}
+
+func TestCatchVarEventDeliversBoundEvents(t *testing.T) {
+	h := &boundCatchHdlr{}
+	model, _, _ := branchingCatchModel()
+	model.Add(NewEventhdlr(h).Name("boundcatch"))
+	model.Solve()
+	if h.boundHits < 1 {
+		t.Fatalf("got %d bound events, want at least one", h.boundHits)
+	}
+	if !h.liveTrans {
+		t.Fatal("Event.Var did not return a live transformed variable")
+	}
+}
+
+func TestDropVarEventStopsDelivery(t *testing.T) {
+	h := &boundCatchHdlr{dropAfter: 1}
+	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
+	model, err := model.SetLongintParam("limits/nodes", 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model.Add(NewEventhdlr(h).Name("bounddrop"))
+	model.Solve()
+	if !h.dropped {
+		t.Fatal("handler never dropped its catches")
+	}
+	if h.afterDrop != 0 {
+		t.Fatalf("got %d bound events after DropVarEvent, want 0", h.afterDrop)
+	}
+}
+
+func TestCatchVarEventRejectsOriginalAndGlobalMask(t *testing.T) {
+	model, x, _ := branchingCatchModel()
+	h := &boundCatchHdlr{orig: x}
+	model.Add(NewEventhdlr(h).Name("boundreject"))
+	model.Solve()
+
+	if h.origErr == nil || !errors.Is(h.origErr, RetcodeInvalidData) {
+		t.Fatalf("original variable catch = %v, want RetcodeInvalidData", h.origErr)
+	}
+	if e := asError(t, h.origErr); e.Detail != "original variable; use the transformed handle" {
+		t.Fatalf("original variable detail %q", e.Detail)
+	}
+	if h.globalErr == nil || !errors.Is(h.globalErr, RetcodeInvalidData) {
+		t.Fatalf("global-only mask catch = %v, want RetcodeInvalidData", h.globalErr)
+	}
+	if h.strayErr == nil || !errors.Is(h.strayErr, RetcodeInvalidData) {
+		t.Fatalf("stray-bit mask catch = %v, want RetcodeInvalidData", h.strayErr)
+	}
+
+	model = model.FreeTransform()
+	plugin, ok := model.FindEventhdlr("boundreject")
+	if !ok {
+		t.Fatal("handler missing after FreeTransform")
+	}
+	err := plugin.TryCatchVarEvent(x, EventMaskBoundTightened)
+	if err == nil || !errors.Is(err, RetcodeInvalidCall) {
+		t.Fatalf("Problem-stage catch = %v, want RetcodeInvalidCall", err)
+	}
+}
+
+func TestOutstandingCatchesDroppedAtExitsol(t *testing.T) {
+	h := &boundCatchHdlr{leaveCatch: true}
+	model, _, _ := branchingCatchModel()
+	model.Add(NewEventhdlr(h).Name("boundleave"))
+	model.Solve()
+	if !h.caught {
+		t.Fatal("handler never caught variable events")
+	}
+	model = model.FreeTransform()
+	model.Solve()
+}
+
+type rowCatchHdlr struct {
+	caughtRows atomic.Int32
+	rowEvents  atomic.Int32
+	seenRow    atomic.Bool
+}
+
+func (h *rowCatchHdlr) GetEventMask() EventMask {
+	return EventMaskLpSolved
+}
+
+func (h *rowCatchHdlr) Execute(model Model, hdlr EventhdlrPlugin, event Event) {
+	if event.EventType().Matches(EventMaskRowChanged) {
+		h.rowEvents.Add(1)
+		if r, ok := event.Row(); ok {
+			_ = r.Name()
+			h.seenRow.Store(true)
+		}
+		return
+	}
+	if !event.EventType().Matches(EventMaskLpSolved) {
+		return
+	}
+	for _, v := range model.Vars() {
+		col, ok := v.Col()
+		if !ok {
+			continue
+		}
+		for _, r := range col.Rows() {
+			if err := hdlr.TryCatchRowEvent(r, EventMaskRowChanged); err == nil {
+				h.caughtRows.Add(1)
+			}
+		}
+	}
+}
+
+type agingCutSeparator struct{}
+
+func (agingCutSeparator) ExecuteLP(model Model, sep SeparatorPlugin) SeparationResult {
+	vars := model.Vars()
+	if len(vars) == 0 {
+		return SeparationResultDidNotRun
+	}
+	row := NewRow().
+		Name("aging-cut").
+		Le(1).
+		Local(true).
+		Modifiable(false).
+		Removable(true).
+		Source(SourceSeparator(sep)).
+		AddTo(model)
+	row.SetCoeff(vars[0], 1)
+	model.AddCut(row, false)
+	return SeparationResultSeparated
+}
+
+func TestRowCatchSurvivesRowFreeAndExitsol(t *testing.T) {
+	h := &rowCatchHdlr{}
+	model := MinimalModel().HideOutput().Maximize()
+	model = model.SetSeparating(ParamSettingDefault)
+	x := model.AddVar(0, 1, 1, "x", VarTypeBinary)
+	y := model.AddVar(0, 1, 1, "y", VarTypeBinary)
+	z := model.AddVar(0, 1, 1, "z", VarTypeBinary)
+	model.AddCons([]Variable{x, y, z}, []float64{1, 1, 1}, NegInfinity, 2.5, "cap")
+	model.Add(NewSeparator(agingCutSeparator{}).Name("agingcuts").Freq(1))
+	model.Add(NewEventhdlr(h).Name("rowcatch"))
+	model, err := model.SetLongintParam("limits/nodes", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := model.TrySolve(); err != nil {
+		t.Fatalf("solve with outstanding row catches: %v", err)
+	}
+	if h.caughtRows.Load() == 0 {
+		t.Fatal("handler never caught a row event")
+	}
+}
+
+type copyCatchHdlr struct {
+	caught bool
+}
+
+func (h *copyCatchHdlr) GetEventMask() EventMask { return EventMaskNodeFocused }
+
+func (h *copyCatchHdlr) Execute(model Model, hdlr EventhdlrPlugin, event Event) {
+	if !event.EventType().Matches(EventMaskNodeFocused) || h.caught {
+		return
+	}
+	h.caught = true
+	for _, v := range model.Vars() {
+		hdlr.CatchVarEvent(v, EventMaskBoundTightened)
+	}
+}
+
+func (h *copyCatchHdlr) Copy() any { return &copyCatchHdlr{} }
+
+func TestCopyableHandlerRetainedCatchesConcurrent(t *testing.T) {
+	h := &copyCatchHdlr{}
+	model := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("gen-ip054.mps"))
+	model.Add(NewEventhdlr(h).Name("copycatch"))
+	model, err := model.SetIntParam("parallel/maxnthreads", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err = model.SetLongintParam("limits/nodes", 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := model.TrySolveConcurrent(); err != nil {
+		t.Fatalf("concurrent solve with retained catches: %v", err)
+	}
 }

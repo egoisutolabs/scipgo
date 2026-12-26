@@ -35,12 +35,14 @@ are the global ones:
 | `EventMaskDualBoundImpr` | The global dual bound improved |
 | `EventMaskSync` | A concurrent-solve synchronisation happened |
 
-Per-variable events, such as bound changes and objective changes, and
-per-row events need SCIP's per-object catch and are not delivered through
-this interface, even if their bits are in the mask.
+`GetEventMask` is the global subscription. Per-variable events, such as
+bound changes and objective changes, and per-row coefficient, constant and
+side changes are delivered only after the handler catches them on a
+specific `Variable` or `Row`; see below.
 
 `Event.EventType` says which event fired, `EventMask.Matches` tests it,
-and `Event.Var` returns the variable for a variable event.
+`Event.Var` returns the variable for a variable event, and `Event.Row`
+returns the row for a row event.
 
 ## Registration
 
@@ -71,6 +73,45 @@ After the solve, `h.seen` holds the sequence of incumbent objective values,
 in the order they were found. `examples/node_event_handler` does the same
 for `EventMaskNodeFocused` and checks the count against `NNodes`.
 
+## Per-variable and per-row events
+
+Bound, objective, hole, implication, type and unlock events belong to one
+transformed variable. Coefficient, constant and side changes belong to one
+row. Subscribe from inside any callback of the handler:
+
+```go
+func (h *bounds) Execute(model scip.Model, hdlr scip.EventhdlrPlugin, event scip.Event) {
+	if event.EventType() == scip.EventMaskNodeFocused && !h.caught {
+		h.caught = true
+		for _, v := range model.Vars() {
+			hdlr.CatchVarEvent(v, scip.EventMaskBoundTightened)
+		}
+		return
+	}
+	if event.EventType().Matches(scip.EventMaskBoundTightened) {
+		if v, ok := event.Var(); ok {
+			h.seen = append(h.seen, v.Name())
+		}
+	}
+}
+```
+
+`CatchVarEvent`, `DropVarEvent`, `CatchRowEvent` and `DropRowEvent` have
+`Try*` forms that return `error`. The variable must be a transformed
+handle: an original-problem `Variable` is `RetcodeInvalidData`. The mask
+must contain only the matching per-object bits (`EventMaskVarChanged` for
+variables, `EventMaskRowChanged` for rows). The call is permitted from
+`Transforming` through `FreeTrans`.
+
+The binding records every catch and drops whatever is still outstanding
+when the solve exits, so `FreeTransform` stays valid even if the handler
+never unsubscribes. If SCIP frees the variable or row first, the binding
+forgets that catch and does not drop it against freed memory.
+
+A handler that implements `Copyable` is copied into sub-SCIPs without its
+catches. The copy re-catches from its own first global callback, using the
+copy's variables and rows.
+
 ## Notes
 
 - The handler runs synchronously in the solver; keep it fast.
@@ -79,7 +120,8 @@ for `EventMaskNodeFocused` and checks the count against `NNodes`.
 - A handler that implements `Copyable` is copied into sub-SCIPs and
   concurrent workers and receives their events too, on their threads.
   Without `Copy` it sees only the main solve, which is usually what a
-  progress display wants.
+  progress display wants. Per-object catches are not copied with it; the
+  copy re-establishes them itself.
 - The binding registers event handlers of its own: `scipgo_interrupt`
   relays `Interrupt` into concurrent workers, and `scipgo_nodes` records
   `NODEDELETE` so a retained `Node` reports an error after SCIP frees it.

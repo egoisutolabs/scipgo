@@ -84,6 +84,11 @@ var (
 	// stagesInDive: scip_lp.c SCIPinDive/SCIPgetLastDivenode.
 	stagesInDive = stages(StageTransforming, StageTransformed, StageInitPresolve, StagePresolving, StageExitPresolve,
 		StagePresolved, StageInitSolve, StageSolving, StageSolved, StageExitSolve, StageFreeTrans)
+
+	// stagesCatchEvent: scip_event.c SCIPcatchVarEvent/SCIPdropVarEvent/
+	// SCIPcatchRowEvent/SCIPdropRowEvent (TRANSFORMING through FREETRANS).
+	stagesCatchEvent = stages(StageTransforming, StageTransformed, StageInitPresolve, StagePresolving, StageExitPresolve,
+		StagePresolved, StageInitSolve, StageSolving, StageSolved, StageExitSolve, StageFreeTrans)
 )
 
 // query rejects a query that would make SCIP abort (wrong stage) or
