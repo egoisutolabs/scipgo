@@ -1,10 +1,10 @@
 # Plugins
 
 SCIP is built from plugins: branching rules, heuristics, separators,
-pricers, constraint handlers, event handlers and node selectors, among
-others. scipgo lets you write eight of those kinds in Go and register them
-alongside SCIP's own. This page covers what they share; each kind has its
-own page.
+pricers, presolvers, constraint handlers, event handlers and node
+selectors, among others. scipgo lets you write nine of those kinds in Go
+and register them alongside SCIP's own. This page covers what they share;
+each kind has its own page.
 
 | Kind | Interface | Builder | Wrapper | Page |
 | --- | --- | --- | --- | --- |
@@ -14,6 +14,7 @@ own page.
 | Primal heuristic | `Heuristic` | `NewHeuristic` | `HeuristicPlugin` | [Heuristics](heuristics.md) |
 | Node selector | `Nodesel` | `NewNodesel` | `NodeselPlugin` | [Node selectors](node-selectors.md) |
 | Pricer | `Pricer` | `NewPricer` | `PricerPlugin` | [Pricers](pricers.md) |
+| Presolver | `Presolver` | `NewPresolver` | `PresolverPlugin` | [Presolvers](presolvers.md) |
 | Propagator | `Propagator` | `NewPropagator` | `PropagatorPlugin` | [Propagators](propagators.md) |
 | Separator | `Separator` | `NewSeparator` | `SeparatorPlugin` | [Separators](separators.md) |
 
@@ -181,6 +182,7 @@ that a custom plugin runs, and for most kinds runs first:
 | `NewHeuristic` | 100000 | `Freq(1)`, `FreqOfs(0)`, `MaxDepth(-1)`, `Timing(HeurTimingBeforeNode)`, `DispChar('?')`, `UsesSubscip(false)` |
 | `NewNodesel` | 1000000 std and memsave | Higher than every built-in selector, so the custom one is used |
 | `NewPricer` | 100000 | `Delay(false)` |
+| `NewPresolver` | 100000 | `MaxRounds(-1)`, `Timing(PresolTimingAlways)` |
 | `NewPropagator` | 100000 | `Freq(1)`, `Timing(PropTimingBeforeLp)`, `Delay(false)`. Presolve hook: priority 100000, `PresolMaxRounds(-1)`, `PresolTiming(PresolTimingAlways)` |
 | `NewSeparator` | 100000 | `Freq(1)`, `MaxBoundDist(1.0)`, `UsesSubscip(false)`, `Delay(false)` |
 
@@ -197,10 +199,13 @@ Built-in plugins can be listed and looked up the same way, including the
 kinds this table does not let you write. `BranchRules`, `Nodesels`,
 `Pricers`, `Conshdlrs` and `Eventhdlrs` list what the model has, and
 `FindBranchRule("relpscost")`, `FindNodesel("bfs")`, `FindConshdlr("linear")`
-and `FindEventhdlr` fetch one by name. `Propagators` and `FindPropagator`
-do the same for SCIP's propagators. That wrapper is also what a Go
-propagator's callback receives. It reports priority, frequency, timing
-and call statistics, and `SetFreq` changes the frequency. Priorities that can be
+and `FindEventhdlr` fetch one by name. `Presolvers` and `FindPresolver` do
+the same for SCIP's presolvers, and `Propagators` and `FindPropagator`
+for SCIP's propagators. Those wrappers are also what a Go presolver's
+and a Go propagator's callbacks receive. A `PresolverPlugin` reports
+priority, the round limit and call statistics. A `PropagatorPlugin`
+reports priority, frequency, timing and call statistics, and `SetFreq`
+changes the frequency. Priorities that can be
 changed after inclusion are described under
 [Tuning individual plugins](../parameters.md#tuning-individual-plugins).
 

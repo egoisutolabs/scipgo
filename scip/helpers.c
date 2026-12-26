@@ -13,6 +13,7 @@ uintptr_t scipgo_heurId(SCIP_HEUR* heur) { return (uintptr_t)SCIPheurGetData(heu
 uintptr_t scipgo_sepaId(SCIP_SEPA* sepa) { return (uintptr_t)SCIPsepaGetData(sepa); }
 uintptr_t scipgo_conshdlrId(SCIP_CONSHDLR* conshdlr) { return (uintptr_t)SCIPconshdlrGetData(conshdlr); }
 uintptr_t scipgo_propId(SCIP_PROP* prop) { return (uintptr_t)SCIPpropGetData(prop); }
+uintptr_t scipgo_presolId(SCIP_PRESOL* presol) { return (uintptr_t)SCIPpresolGetData(presol); }
 
 /* ------------------------------ branchrule ------------------------------ */
 
@@ -227,6 +228,39 @@ SCIP_RETCODE scipgo_includeProp(SCIP* scip, const char* name, const char* desc,
         NULL, NULL, NULL, NULL, NULL, NULL,
         haspresol ? scipgo_proppresol : NULL, scipgo_propexec, NULL,
         (SCIP_PROPDATA*)(void*)data);
+}
+
+/* ------------------------------- presolver ------------------------------ */
+
+static SCIP_DECL_PRESOLFREE(scipgo_presolfree)
+{
+    return GoPresolFree(scip, presol);
+}
+
+static SCIP_DECL_PRESOLEXEC(scipgo_presolexec)
+{
+    return GoPresolExec(scip, presol, nrounds, presoltiming,
+        nnewfixedvars, nnewaggrvars, nnewchgvartypes, nnewchgbds, nnewholes,
+        nnewdelconss, nnewaddconss, nnewupgdconss, nnewchgcoefs, nnewchgsides,
+        nfixedvars, naggrvars, nchgvartypes, nchgbds, naddholes,
+        ndelconss, naddconss, nupgdconss, nchgcoefs, nchgsides, result);
+}
+
+static SCIP_DECL_PRESOLCOPY(scipgo_presolcopy)
+{
+    return GoPresolCopy(scip, presol);
+}
+
+SCIP_RETCODE scipgo_includePresol(SCIP* scip, const char* name, const char* desc,
+    int priority, int maxrounds, unsigned int timing, int hascopy, uintptr_t data)
+{
+    SCIP_PRESOL* presol = NULL;
+    SCIP_CALL( SCIPincludePresolBasic(scip, &presol, name, desc, priority, maxrounds,
+        (SCIP_PRESOLTIMING)timing, scipgo_presolexec, (SCIP_PRESOLDATA*)(void*)data) );
+    SCIP_CALL( SCIPsetPresolFree(scip, presol, scipgo_presolfree) );
+    if( hascopy )
+        SCIP_CALL( SCIPsetPresolCopy(scip, presol, scipgo_presolcopy) );
+    return SCIP_OKAY;
 }
 
 /* ------------------------------- conshdlr ------------------------------- */

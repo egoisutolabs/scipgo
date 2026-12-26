@@ -8,6 +8,9 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Presolvers written in Go: the `Presolver` interface, `NewPresolver` and
+  `IncludePresolver`. A Go presolver runs in SCIP's presolving rounds and
+  reports reductions through the existing `PresolResult`.
 - Plugin listing and lookup for the remaining kinds: `BranchRules` and
   `FindBranchRule` with `SetBranchRulePriority`; `Nodesels` with
   `SetNodeselStdPriority` and `SetNodeselMemSavePriority`; `Pricers` and
@@ -19,14 +22,19 @@ uses [Semantic Versioning](https://semver.org/).
   `Propagator` interface, the optional `PropagatorPresol` hook,
   `NewPropagator` and `IncludePropagator`, and `TightenVarLb` /
   `TightenVarUb` for the bound changes a propagator applies.
-  `PropResultDelayNode` reports a postponed node. Go presolver plugins are
-  not part of this change.
+  `PropResultDelayNode` reports a postponed node.
 - `Row.Release` and `TryRelease` for promptly releasing a binding-created
   row that will not be added.
 - Char parameters: `SetCharParam`, `TrySetCharParam`, `CharParam` and
   `TryCharParam`. `SetParam` accepts a `byte`, or an ASCII rune when the
   parameter is a char, and `GetParam` accepts a `*byte`. A rune that does
   not fit in one ASCII byte is `RetcodeInvalidData`.
+
+### Changed
+
+- The deprecated `Presolver` alias for `PresolverPlugin` is withdrawn.
+  `Presolver` is now the interface a Go presolver implements, matching
+  the other plugin kinds. Use `PresolverPlugin` for the wrapper.
 
 ### Fixed
 

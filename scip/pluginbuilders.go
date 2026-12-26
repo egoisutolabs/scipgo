@@ -349,6 +349,53 @@ func (b PropagatorBuilder) TryAddTo(m Model) error {
 		b.delay, timing, b.presolPriority, b.presolMaxRounds, presolTiming, b.prop)
 }
 
+// PresolverBuilder is a builder for presolvers.
+type PresolverBuilder struct {
+	name      *string
+	desc      *string
+	priority  int32
+	maxRounds int32
+	timing    *PresolTiming
+	presol    Presolver
+}
+
+// NewPresolver creates a PresolverBuilder wrapping the given presolver.
+//
+// Defaults: empty name/desc, priority 100000, unlimited rounds (-1) and
+// PresolTimingAlways.
+func NewPresolver(p Presolver) PresolverBuilder {
+	return PresolverBuilder{priority: 100000, maxRounds: -1, presol: p}
+}
+
+// Name sets the name of the presolver.
+func (b PresolverBuilder) Name(name string) PresolverBuilder { b.name = &name; return b }
+
+// Desc sets the description of the presolver.
+func (b PresolverBuilder) Desc(desc string) PresolverBuilder { b.desc = &desc; return b }
+
+// Priority sets the priority of the presolver. Non-negative values run
+// before constraint-handler presolving, negative values after it.
+func (b PresolverBuilder) Priority(p int32) PresolverBuilder { b.priority = p; return b }
+
+// MaxRounds sets how many presolving rounds the presolver joins; -1 means
+// no limit.
+func (b PresolverBuilder) MaxRounds(n int32) PresolverBuilder { b.maxRounds = n; return b }
+
+// Timing sets the mask of presolving rounds the presolver joins.
+func (b PresolverBuilder) Timing(t PresolTiming) PresolverBuilder { b.timing = &t; return b }
+
+// AddTo includes the presolver in a model in the Init or Problem stage.
+func (b PresolverBuilder) AddTo(m Model) { must(b.TryAddTo(m)) }
+
+// TryAddTo includes the presolver, returning an error on failure.
+func (b PresolverBuilder) TryAddTo(m Model) error {
+	timing := PresolTimingAlways
+	if b.timing != nil {
+		timing = *b.timing
+	}
+	return m.TryIncludePresolver(strOrEmpty(b.name), strOrEmpty(b.desc), b.priority, b.maxRounds, timing, b.presol)
+}
+
 func strOrEmpty(s *string) string {
 	if s == nil {
 		return ""

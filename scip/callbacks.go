@@ -348,11 +348,11 @@ func propPresolMaxRoundsOf(id uintptr) int32 {
 
 // writePresolResult adds the callback's reductions to SCIP's running totals.
 // DELAYED and a count SCIP cannot store fail the callback: SCIP 10 rejects
-// DELAYED from a propagator's presolve method, and a negative delta trips
-// an assertion in the presolve driver.
-func writePresolResult(scip *C.SCIP, id uintptr, res PresolResult, nfixedvars, naggrvars, nchgvartypes, nchgbds, naddholes, ndelconss, naddconss, nupgdconss, nchgcoefs, nchgsides *C.int, result *C.SCIP_RESULT) C.SCIP_RETCODE {
+// DELAYED from a propagator's presolve method and from a presolver's exec,
+// and a negative delta trips an assertion in the presolve driver.
+func writePresolResult(scip *C.SCIP, kind string, id uintptr, delayedMsg string, res PresolResult, nfixedvars, naggrvars, nchgvartypes, nchgbds, naddholes, ndelconss, naddconss, nupgdconss, nchgcoefs, nchgsides *C.int, result *C.SCIP_RESULT) C.SCIP_RETCODE {
 	if res.Status == PresolStatusDelayed {
-		stashPanic(scip, pluginLabel("propagator", id), "PresolProp returned Delayed, which SCIP 10 rejects from a propagator's presolve method")
+		stashPanic(scip, pluginLabel(kind, id), delayedMsg)
 		return C.SCIP_ERROR
 	}
 	counts := []int{
@@ -361,7 +361,7 @@ func writePresolResult(scip *C.SCIP, id uintptr, res PresolResult, nfixedvars, n
 	}
 	for _, n := range counts {
 		if n < 0 || int64(n) > math.MaxInt32 {
-			stashPanic(scip, pluginLabel("propagator", id), "PresolResult reduction counts must be non-negative and fit in a C int")
+			stashPanic(scip, pluginLabel(kind, id), "PresolResult reduction counts must be non-negative and fit in a C int")
 			return C.SCIP_ERROR
 		}
 	}
@@ -851,7 +851,66 @@ func GoPropPresol(scip *C.SCIP, prop *C.SCIP_PROP, nrounds C.int, presoltiming C
 	_ = nnewchgcoefs
 	_ = nnewchgsides
 	res := p.PresolveProp(model, PropagatorPlugin{raw: prop, scip: model.scip})
-	return writePresolResult(scip, uintptr(C.scipgo_propId(prop)), res,
+	return writePresolResult(scip, "propagator", uintptr(C.scipgo_propId(prop)),
+		"PresolProp returned Delayed, which SCIP 10 rejects from a propagator's presolve method", res,
+		nfixedvars, naggrvars, nchgvartypes, nchgbds, naddholes,
+		ndelconss, naddconss, nupgdconss, nchgcoefs, nchgsides, result)
+}
+
+// ---------------------------------------------------------------- presolver
+
+//export GoPresolFree
+func GoPresolFree(scip *C.SCIP, presol *C.SCIP_PRESOL) (ret C.SCIP_RETCODE) {
+	ret = C.SCIP_ERROR
+	defer catchPanic(scip, "presolver", uintptr(C.scipgo_presolId(presol)))
+	plugins.del(uintptr(C.scipgo_presolId(presol)))
+	copyDies(scip)
+	ret = C.SCIP_OKAY
+	return
+}
+
+//export GoPresolCopy
+func GoPresolCopy(scip *C.SCIP, presol *C.SCIP_PRESOL) (ret C.SCIP_RETCODE) {
+	ret = C.SCIP_ERROR
+	defer catchPanic(scip, "presolver", uintptr(C.scipgo_presolId(presol)))
+	p, ok := pluginCopy[Presolver](scip, uintptr(C.scipgo_presolId(presol)))
+	if !ok {
+		return
+	}
+	if err := weakScip(scip).includePresolver(
+		goString(C.SCIPpresolGetName(presol)), goString(C.SCIPpresolGetDesc(presol)),
+		int32(C.SCIPpresolGetPriority(presol)), int32(C.SCIPpresolGetMaxrounds(presol)),
+		PresolTiming(C.SCIPpresolGetTiming(presol)), p); err != nil {
+		return errToC(err)
+	}
+	ret = C.SCIP_OKAY
+	return
+}
+
+//export GoPresolExec
+func GoPresolExec(scip *C.SCIP, presol *C.SCIP_PRESOL, nrounds C.int, presoltiming C.SCIP_PRESOLTIMING, nnewfixedvars, nnewaggrvars, nnewchgvartypes, nnewchgbds, nnewholes, nnewdelconss, nnewaddconss, nnewupgdconss, nnewchgcoefs, nnewchgsides C.int, nfixedvars, naggrvars, nchgvartypes, nchgbds, naddholes, ndelconss, naddconss, nupgdconss, nchgcoefs, nchgsides *C.int, result *C.SCIP_RESULT) (ret C.SCIP_RETCODE) {
+	ret = C.SCIP_ERROR
+	defer catchPanic(scip, "presolver", uintptr(C.scipgo_presolId(presol)))
+	p, model, ok := pluginAs[Presolver](scip, uintptr(C.scipgo_presolId(presol)))
+	if !ok {
+		return
+	}
+	// Timing and the nnew* deltas stay on the C side. Presolve receives the
+	// model, the plugin and the round number.
+	_ = presoltiming
+	_ = nnewfixedvars
+	_ = nnewaggrvars
+	_ = nnewchgvartypes
+	_ = nnewchgbds
+	_ = nnewholes
+	_ = nnewdelconss
+	_ = nnewaddconss
+	_ = nnewupgdconss
+	_ = nnewchgcoefs
+	_ = nnewchgsides
+	res := p.Presolve(model, PresolverPlugin{raw: presol, scip: model.scip}, int(nrounds))
+	return writePresolResult(scip, "presolver", uintptr(C.scipgo_presolId(presol)),
+		"Presolve returned Delayed, which SCIP 10 rejects from a presolver", res,
 		nfixedvars, naggrvars, nchgvartypes, nchgbds, naddholes,
 		ndelconss, naddconss, nupgdconss, nchgcoefs, nchgsides, result)
 }
