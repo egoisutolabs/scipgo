@@ -8,11 +8,16 @@ import "C"
 import (
 	"fmt"
 	"runtime"
+	"strings"
 )
 
 // Eventhdlr is the interface used to define custom event handlers.
 type Eventhdlr interface {
-	// GetEventMask returns the type of the events the handler wants to catch.
+	// GetEventMask returns the global events the handler wants to catch.
+	// The mask must be a subset of EventMaskGlobal, or EventMaskDisabled
+	// when the handler only uses per-object catches. The value must be
+	// stable: the binding reads it at include time and again at EVENTINIT,
+	// and a later mask with bits outside EventMaskGlobal is rejected.
 	GetEventMask() EventMask
 	// Execute executes the event handler.
 	Execute(model Model, eventhdlr EventhdlrPlugin, event Event)
@@ -85,10 +90,142 @@ const (
 	EventMaskRowChanged EventMask = EventMaskRowCoefChanged | EventMaskRowConstChanged | EventMaskRowSideChanged
 	EventMaskRowEvent   EventMask = EventMaskRowAddedSepa | EventMaskRowDeletedSepa |
 		EventMaskRowAddedLp | EventMaskRowDeletedLp | EventMaskRowChanged
+
+	// EventMaskGlobal is the set of bits SCIP 10 delivers through its global
+	// event filter (SCIPcatchEvent / SCIPeventProcess). GetEventMask must be
+	// a subset of this mask, or EventMaskDisabled. Users can write
+	// m & EventMaskGlobal to drop per-object bits.
+	//
+	// VARDELETED is not in this set: SCIP issues it with a NULL global
+	// filter and processes it on the variable's filter, and SCIPcatchEvent
+	// rejects SCIP_EVENTTYPE_VARCHANGED, which includes VARDELETED. Catch
+	// it with CatchVarEvent. Row added and deleted events (separation
+	// storage and LP) are global; coefficient, constant and side changes
+	// are per-row. No SCIP 10 event type is delivered both globally and
+	// per object.
+	EventMaskGlobal EventMask = EventMaskVarAdded | EventMaskPresolveRound |
+		EventMaskNodeEvent | EventMaskNodeDelete | EventMaskDualBoundImpr |
+		EventMaskLpEvent | EventMaskSolEvent | EventMaskSync |
+		EventMaskRowAddedSepa | EventMaskRowDeletedSepa |
+		EventMaskRowAddedLp | EventMaskRowDeletedLp
 )
 
 // Matches reports whether the event mask overlaps with the given mask.
 func (m EventMask) Matches(mask EventMask) bool { return m&mask != 0 }
+
+// eventMaskName is one named EventMask constant, used by String.
+type eventMaskName struct {
+	mask EventMask
+	name string
+}
+
+// Combined names are listed largest-first so String prefers EventMaskNodeEvent
+// over its component bits. Primitive bits follow in declaration order.
+var eventMaskCombinedNames = []eventMaskName{
+	{EventMaskGlobal, "EventMaskGlobal"},
+	{EventMaskVarEvent, "EventMaskVarEvent"},
+	{EventMaskRowEvent, "EventMaskRowEvent"},
+	{EventMaskVarChanged, "EventMaskVarChanged"},
+	{EventMaskDomChanged, "EventMaskDomChanged"},
+	{EventMaskNodeEvent, "EventMaskNodeEvent"},
+	{EventMaskHoleChanged, "EventMaskHoleChanged"},
+	{EventMaskBoundChanged, "EventMaskBoundChanged"},
+	{EventMaskNodeSolved, "EventMaskNodeSolved"},
+	{EventMaskLpEvent, "EventMaskLpEvent"},
+	{EventMaskSolEvent, "EventMaskSolEvent"},
+	{EventMaskSolFound, "EventMaskSolFound"},
+	{EventMaskRowChanged, "EventMaskRowChanged"},
+	{EventMaskBoundTightened, "EventMaskBoundTightened"},
+	{EventMaskBoundRelaxed, "EventMaskBoundRelaxed"},
+	{EventMaskLbChanged, "EventMaskLbChanged"},
+	{EventMaskUbChanged, "EventMaskUbChanged"},
+	{EventMaskGbdChanged, "EventMaskGbdChanged"},
+	{EventMaskGholeChanged, "EventMaskGholeChanged"},
+	{EventMaskLholeChanged, "EventMaskLholeChanged"},
+}
+
+var eventMaskBitNames = []eventMaskName{
+	{EventMaskVarAdded, "EventMaskVarAdded"},
+	{EventMaskVarDeleted, "EventMaskVarDeleted"},
+	{EventMaskVarFixed, "EventMaskVarFixed"},
+	{EventMaskVarUnlocked, "EventMaskVarUnlocked"},
+	{EventMaskObjChanged, "EventMaskObjChanged"},
+	{EventMaskGlbChanged, "EventMaskGlbChanged"},
+	{EventMaskGubChanged, "EventMaskGubChanged"},
+	{EventMaskLbTightened, "EventMaskLbTightened"},
+	{EventMaskLbRelaxed, "EventMaskLbRelaxed"},
+	{EventMaskUbTightened, "EventMaskUbTightened"},
+	{EventMaskUbRelaxed, "EventMaskUbRelaxed"},
+	{EventMaskGholeAdded, "EventMaskGholeAdded"},
+	{EventMaskGholeRemoved, "EventMaskGholeRemoved"},
+	{EventMaskLholeAdded, "EventMaskLholeAdded"},
+	{EventMaskLholeRemoved, "EventMaskLholeRemoved"},
+	{EventMaskImplAdded, "EventMaskImplAdded"},
+	{EventMaskTypeChanged, "EventMaskTypeChanged"},
+	{EventMaskImplTypeChanged, "EventMaskImplTypeChanged"},
+	{EventMaskPresolveRound, "EventMaskPresolveRound"},
+	{EventMaskNodeFocused, "EventMaskNodeFocused"},
+	{EventMaskNodeFeasible, "EventMaskNodeFeasible"},
+	{EventMaskNodeInfeasible, "EventMaskNodeInfeasible"},
+	{EventMaskNodeBranched, "EventMaskNodeBranched"},
+	{EventMaskNodeDelete, "EventMaskNodeDelete"},
+	{EventMaskDualBoundImpr, "EventMaskDualBoundImpr"},
+	{EventMaskFirstLpSolved, "EventMaskFirstLpSolved"},
+	{EventMaskLpSolved, "EventMaskLpSolved"},
+	{EventMaskPoorSolFound, "EventMaskPoorSolFound"},
+	{EventMaskBestSolFound, "EventMaskBestSolFound"},
+	{EventMaskRowAddedSepa, "EventMaskRowAddedSepa"},
+	{EventMaskRowDeletedSepa, "EventMaskRowDeletedSepa"},
+	{EventMaskRowAddedLp, "EventMaskRowAddedLp"},
+	{EventMaskRowDeletedLp, "EventMaskRowDeletedLp"},
+	{EventMaskRowCoefChanged, "EventMaskRowCoefChanged"},
+	{EventMaskRowConstChanged, "EventMaskRowConstChanged"},
+	{EventMaskRowSideChanged, "EventMaskRowSideChanged"},
+	{EventMaskSync, "EventMaskSync"},
+}
+
+// String names the set bits. Combined constants print as their own name
+// when the mask equals that constant; otherwise String lists the matching
+// combined names and remaining primitive bits, joined with " | ".
+func (m EventMask) String() string {
+	if m == EventMaskDisabled {
+		return "EventMaskDisabled"
+	}
+	for _, c := range eventMaskCombinedNames {
+		if m == c.mask {
+			return c.name
+		}
+	}
+	remaining := m
+	var parts []string
+	for _, c := range eventMaskCombinedNames {
+		if c.mask != 0 && remaining&c.mask == c.mask {
+			parts = append(parts, c.name)
+			remaining &^= c.mask
+		}
+	}
+	for _, b := range eventMaskBitNames {
+		if remaining&b.mask != 0 {
+			parts = append(parts, b.name)
+			remaining &^= b.mask
+		}
+	}
+	if remaining != 0 {
+		parts = append(parts, fmt.Sprintf("EventMask(%#x)", uint64(remaining)))
+	}
+	return strings.Join(parts, " | ")
+}
+
+// strayGlobalEventBits returns the bits of mask that SCIP's global filter
+// never delivers.
+func strayGlobalEventBits(mask EventMask) EventMask {
+	return mask &^ EventMaskGlobal
+}
+
+// nonGlobalEventMaskDetail names the stray bits for an *Error detail.
+func nonGlobalEventMaskDetail(stray EventMask) string {
+	return "non-global event bits " + stray.String()
+}
 
 // EventhdlrPlugin is a wrapper for the internal SCIP event handler.
 type EventhdlrPlugin struct {

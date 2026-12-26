@@ -12,7 +12,7 @@ by name.
 
 ```go
 type Eventhdlr interface {
-	// GetEventMask returns the events to subscribe to.
+	// GetEventMask returns the global events to subscribe to.
 	GetEventMask() EventMask
 	// Execute is called once per event.
 	Execute(model Model, eventhdlr EventhdlrPlugin, event Event)
@@ -21,7 +21,15 @@ type Eventhdlr interface {
 
 The mask is a bit set; combine values with `|`. The binding subscribes
 with SCIP's global catch when the solve starts, so the events that arrive
-are the global ones:
+are the global ones. `EventMaskGlobal` is that set; `GetEventMask` must
+be a subset of it. `IncludeEventhdlr` and `TryIncludeEventhdlr` reject
+any other bit with `RetcodeInvalidData` and a detail that names the
+offending bits (`EventMask.String`). `EventMaskDisabled` is allowed: the
+handler then receives events only through per-object catches.
+`GetEventMask` must return the same mask at include time and at
+`EVENTINIT`; a later mask with bits outside `EventMaskGlobal` is
+rejected as well. Users can write `m & EventMaskGlobal` to keep only
+the global bits.
 
 | Mask | Fires when |
 | --- | --- |
@@ -31,18 +39,20 @@ are the global ones:
 | `EventMaskFirstLpSolved`, `EventMaskLpSolved` | The node's first LP, or any LP, was solved. `EventMaskLpEvent` is the union |
 | `EventMaskBestSolFound`, `EventMaskPoorSolFound` | A new incumbent, or a feasible but worse solution, was found. `EventMaskSolFound` is the union |
 | `EventMaskPresolveRound` | A presolving round finished |
-| `EventMaskVarAdded`, `EventMaskVarDeleted` | A variable was added to or removed from the transformed problem |
+| `EventMaskVarAdded` | A variable was added to the transformed problem |
 | `EventMaskDualBoundImpr` | The global dual bound improved |
+| `EventMaskRowAddedSepa`, `EventMaskRowDeletedSepa` | A row was added to or removed from SCIP's separation storage |
+| `EventMaskRowAddedLp`, `EventMaskRowDeletedLp` | A row was added to or removed from the LP |
 | `EventMaskSync` | A concurrent-solve synchronisation happened |
 
 `GetEventMask` is the global subscription. Per-variable events, such as
-bound changes and objective changes, and per-row coefficient, constant and
-side changes are delivered only after the handler catches them on a
-specific `Variable` or `Row`; see below.
+bound changes, objective changes and `EventMaskVarDeleted`, and per-row
+coefficient, constant and side changes are delivered only after the
+handler catches them on a specific `Variable` or `Row`; see below.
 
 `Event.EventType` says which event fired, `EventMask.Matches` tests it,
-`Event.Var` returns the variable for a variable event, and `Event.Row`
-returns the row for a row event.
+`EventMask.String` names the set bits, `Event.Var` returns the variable
+for a variable event, and `Event.Row` returns the row for a row event.
 
 ## Registration
 
@@ -75,9 +85,10 @@ for `EventMaskNodeFocused` and checks the count against `NNodes`.
 
 ## Per-variable and per-row events
 
-Bound, objective, hole, implication, type and unlock events belong to one
-transformed variable. Coefficient, constant and side changes belong to one
-row. Subscribe from inside any callback of the handler:
+Bound, objective, hole, implication, type, unlock and deletion events
+belong to one transformed variable. Coefficient, constant and side
+changes belong to one row. Subscribe from inside any callback of the
+handler:
 
 ```go
 func (h *bounds) Execute(model scip.Model, hdlr scip.EventhdlrPlugin, event scip.Event) {

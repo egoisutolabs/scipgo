@@ -803,6 +803,9 @@ func (m Model) IncludeSeparator(name, desc string, priority, freq int32, maxboun
 }
 
 // TryIncludeEventhdlr includes a new event handler in the model.
+// GetEventMask must be a subset of EventMaskGlobal, or EventMaskDisabled;
+// any other bit is RetcodeInvalidData naming those bits. GetEventMask must
+// stay stable through EVENTINIT.
 func (m Model) TryIncludeEventhdlr(name, desc string, eventhdlr Eventhdlr) error {
 	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("IncludeEventhdlr"); err != nil {
@@ -811,10 +814,14 @@ func (m Model) TryIncludeEventhdlr(name, desc string, eventhdlr Eventhdlr) error
 	if isNilInterface(eventhdlr) {
 		return m.invalid("IncludeEventhdlr", RetcodeInvalidData, "nil plugin")
 	}
+	if stray := strayGlobalEventBits(eventhdlr.GetEventMask()); stray != 0 {
+		return m.invalid("IncludeEventhdlr", RetcodeInvalidData, nonGlobalEventMaskDetail(stray))
+	}
 	return m.wrap("IncludeEventhdlr", m.scip.includeEventhdlr(name, desc, eventhdlr), name)
 }
 
 // IncludeEventhdlr includes a new event handler in the model. It panics on failure.
+// See TryIncludeEventhdlr for the GetEventMask rule.
 func (m Model) IncludeEventhdlr(name, desc string, eventhdlr Eventhdlr) {
 	must(m.TryIncludeEventhdlr(name, desc, eventhdlr))
 }

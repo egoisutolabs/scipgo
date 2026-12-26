@@ -2,6 +2,7 @@ package scip
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -20,6 +21,138 @@ func (h *countingEventHdlr) Execute(_ Model, _ EventhdlrPlugin, _ Event) {
 	h.mu.Lock()
 	h.counter++
 	h.mu.Unlock()
+}
+
+type maskEventHdlr struct{ mask EventMask }
+
+func (h maskEventHdlr) GetEventMask() EventMask { return h.mask }
+
+func (maskEventHdlr) Execute(Model, EventhdlrPlugin, Event) {}
+
+func TestIncludeEventhdlrRejectsNonGlobalMask(t *testing.T) {
+	model := testModel(t).HideOutput().CreateProb("mask")
+	err := model.TryIncludeEventhdlr("badmask", "", maskEventHdlr{EventMaskBoundTightened})
+	e := asError(t, err)
+	if e.Op != "IncludeEventhdlr" || !errors.Is(err, RetcodeInvalidData) {
+		t.Fatalf("include with bound bits = %+v, want IncludeEventhdlr RetcodeInvalidData", e)
+	}
+	if !strings.Contains(e.Detail, "EventMaskBoundTightened") {
+		t.Fatalf("detail %q does not name EventMaskBoundTightened", e.Detail)
+	}
+}
+
+func TestIncludeEventhdlrAcceptsGlobalAndDisabledMasks(t *testing.T) {
+	model := testModel(t).HideOutput().CreateProb("mask")
+	if err := model.TryIncludeEventhdlr("global", "", maskEventHdlr{EventMaskNodeFocused | EventMaskBestSolFound}); err != nil {
+		t.Fatalf("include with global mask: %v", err)
+	}
+	if err := model.TryIncludeEventhdlr("disabled", "", maskEventHdlr{EventMaskDisabled}); err != nil {
+		t.Fatalf("include with EventMaskDisabled: %v", err)
+	}
+}
+
+func TestEventMaskStringRoundTripsCombinedConstants(t *testing.T) {
+	names := map[string]EventMask{
+		"EventMaskDisabled":        EventMaskDisabled,
+		"EventMaskVarAdded":        EventMaskVarAdded,
+		"EventMaskVarDeleted":      EventMaskVarDeleted,
+		"EventMaskVarFixed":        EventMaskVarFixed,
+		"EventMaskVarUnlocked":     EventMaskVarUnlocked,
+		"EventMaskObjChanged":      EventMaskObjChanged,
+		"EventMaskGlbChanged":      EventMaskGlbChanged,
+		"EventMaskGubChanged":      EventMaskGubChanged,
+		"EventMaskLbTightened":     EventMaskLbTightened,
+		"EventMaskLbRelaxed":       EventMaskLbRelaxed,
+		"EventMaskUbTightened":     EventMaskUbTightened,
+		"EventMaskUbRelaxed":       EventMaskUbRelaxed,
+		"EventMaskGholeAdded":      EventMaskGholeAdded,
+		"EventMaskGholeRemoved":    EventMaskGholeRemoved,
+		"EventMaskLholeAdded":      EventMaskLholeAdded,
+		"EventMaskLholeRemoved":    EventMaskLholeRemoved,
+		"EventMaskImplAdded":       EventMaskImplAdded,
+		"EventMaskTypeChanged":     EventMaskTypeChanged,
+		"EventMaskImplTypeChanged": EventMaskImplTypeChanged,
+		"EventMaskPresolveRound":   EventMaskPresolveRound,
+		"EventMaskNodeFocused":     EventMaskNodeFocused,
+		"EventMaskNodeFeasible":    EventMaskNodeFeasible,
+		"EventMaskNodeInfeasible":  EventMaskNodeInfeasible,
+		"EventMaskNodeBranched":    EventMaskNodeBranched,
+		"EventMaskNodeDelete":      EventMaskNodeDelete,
+		"EventMaskDualBoundImpr":   EventMaskDualBoundImpr,
+		"EventMaskFirstLpSolved":   EventMaskFirstLpSolved,
+		"EventMaskLpSolved":        EventMaskLpSolved,
+		"EventMaskPoorSolFound":    EventMaskPoorSolFound,
+		"EventMaskBestSolFound":    EventMaskBestSolFound,
+		"EventMaskRowAddedSepa":    EventMaskRowAddedSepa,
+		"EventMaskRowDeletedSepa":  EventMaskRowDeletedSepa,
+		"EventMaskRowAddedLp":      EventMaskRowAddedLp,
+		"EventMaskRowDeletedLp":    EventMaskRowDeletedLp,
+		"EventMaskRowCoefChanged":  EventMaskRowCoefChanged,
+		"EventMaskRowConstChanged": EventMaskRowConstChanged,
+		"EventMaskRowSideChanged":  EventMaskRowSideChanged,
+		"EventMaskSync":            EventMaskSync,
+		"EventMaskGbdChanged":      EventMaskGbdChanged,
+		"EventMaskLbChanged":       EventMaskLbChanged,
+		"EventMaskUbChanged":       EventMaskUbChanged,
+		"EventMaskBoundTightened":  EventMaskBoundTightened,
+		"EventMaskBoundRelaxed":    EventMaskBoundRelaxed,
+		"EventMaskBoundChanged":    EventMaskBoundChanged,
+		"EventMaskGholeChanged":    EventMaskGholeChanged,
+		"EventMaskLholeChanged":    EventMaskLholeChanged,
+		"EventMaskHoleChanged":     EventMaskHoleChanged,
+		"EventMaskDomChanged":      EventMaskDomChanged,
+		"EventMaskVarChanged":      EventMaskVarChanged,
+		"EventMaskVarEvent":        EventMaskVarEvent,
+		"EventMaskNodeSolved":      EventMaskNodeSolved,
+		"EventMaskNodeEvent":       EventMaskNodeEvent,
+		"EventMaskLpEvent":         EventMaskLpEvent,
+		"EventMaskSolFound":        EventMaskSolFound,
+		"EventMaskSolEvent":        EventMaskSolEvent,
+		"EventMaskRowChanged":      EventMaskRowChanged,
+		"EventMaskRowEvent":        EventMaskRowEvent,
+		"EventMaskGlobal":          EventMaskGlobal,
+	}
+	combined := []EventMask{
+		EventMaskDisabled,
+		EventMaskGbdChanged,
+		EventMaskLbChanged,
+		EventMaskUbChanged,
+		EventMaskBoundTightened,
+		EventMaskBoundRelaxed,
+		EventMaskBoundChanged,
+		EventMaskGholeChanged,
+		EventMaskLholeChanged,
+		EventMaskHoleChanged,
+		EventMaskDomChanged,
+		EventMaskVarChanged,
+		EventMaskVarEvent,
+		EventMaskNodeSolved,
+		EventMaskNodeEvent,
+		EventMaskLpEvent,
+		EventMaskSolFound,
+		EventMaskSolEvent,
+		EventMaskRowChanged,
+		EventMaskRowEvent,
+		EventMaskGlobal,
+		EventMaskNodeFocused | EventMaskBestSolFound,
+		EventMaskLpEvent | EventMaskNodeEvent,
+	}
+	for _, m := range combined {
+		s := m.String()
+		var got EventMask
+		if s != "EventMaskDisabled" {
+			for _, part := range strings.Split(s, " | ") {
+				bit, ok := names[part]
+				if !ok {
+					t.Fatalf("%#x String() = %q, unknown name %q", uint64(m), s, part)
+				}
+				got |= bit
+			}
+		}
+		if got != m {
+			t.Fatalf("%#x String() = %q round-trips to %#x", uint64(m), s, uint64(got))
+		}
+	}
 }
 
 func TestEventhdlr(t *testing.T) {

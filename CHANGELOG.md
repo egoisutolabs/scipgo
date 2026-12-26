@@ -41,6 +41,8 @@ uses [Semantic Versioning](https://semver.org/).
   `TryCharParam`. `SetParam` accepts a `byte`, or an ASCII rune when the
   parameter is a char, and `GetParam` accepts a `*byte`. A rune that does
   not fit in one ASCII byte is `RetcodeInvalidData`.
+- `EventMaskGlobal`, the bits SCIP delivers through its global event
+  filter, and `EventMask.String`, which names the set bits.
 
 ### Changed
 
@@ -50,6 +52,10 @@ uses [Semantic Versioning](https://semver.org/).
 - The deprecated `Presolver` alias for `PresolverPlugin` is withdrawn.
   `Presolver` is now the interface a Go presolver implements, matching
   the other plugin kinds. Use `PresolverPlugin` for the wrapper.
+- Including an event handler whose `GetEventMask` contains bits outside
+  `EventMaskGlobal` fails with `RetcodeInvalidData` naming those bits.
+  `EventMaskDisabled` is still accepted. `GetEventMask` must be stable
+  through `EVENTINIT`.
 
 ### Fixed
 
