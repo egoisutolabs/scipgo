@@ -167,6 +167,8 @@ func setCopyParent(target, source *C.SCIP) error {
 	// Its row pointers must not reach SCIPreleaseRow through the new instance.
 	discardRowsOfOwner(target)
 	purgeDeadRows(target)
+	purgeDeadNodes(target)
+	dropNodeState(target)
 	copyParents.Lock()
 	copyParents.m[target] = copyEntry{root: root, inc: inc, marker: marker}
 	copyParents.Unlock()
@@ -204,6 +206,8 @@ func copyDies(scip *C.SCIP) {
 	releaseRowsOfOwnerInc(scip, curInc)
 	discardRowsOfOwner(scip)
 	purgeDeadRows(scip)
+	purgeDeadNodes(scip)
+	dropNodeState(scip)
 }
 
 // pluginCopy resolves the Go plugin behind source plugin data, records target

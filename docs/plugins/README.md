@@ -74,19 +74,24 @@ pricing subproblems.
 
 Variable handles, and handles of constraints added globally, stay valid
 for the whole solve, not just the callback, and report an error rather
-than crashing once the transformed problem is gone. Three kinds of handle
+than crashing once the transformed problem is gone. Two kinds of handle
 live shorter than that, and the binding does not track their release:
 
 - a constraint added with `AddConsLocal` or `AddConsNode` belongs to its
   node and is freed with the subtree;
-- a `Node` is freed once SCIP has processed it;
 - a `Row` is released once it leaves the LP and the cut pool.
 
 Use those only while SCIP still exposes them, that is during the callback
 that obtained them or while the tree and LP accessors list them, and keep
-stable data such as `Node.Number()` or the constraint's definition for
-anything you need later. The bin packing example keys its branching
-decisions by node number for exactly this reason.
+stable data such as the constraint's definition for anything you need
+later.
+
+A `Node` kept past the point where SCIP deletes it reports
+`RetcodeInvalidCall` (`node was deleted`) from every method. Processing a
+node does not delete it; the handle stays usable while the node remains
+in the tree. `Node.Number()` is still the stable key for later reference.
+The bin packing example keys its branching decisions by node number for
+exactly this reason.
 
 ## Sharing data with plugins
 

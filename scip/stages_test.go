@@ -401,10 +401,13 @@ func TestNodeChildrenAfterSolve(t *testing.T) {
 	if k.n == nil || solved.Stage() != StageSolved {
 		t.Fatalf("keeper=%v stage=%v", k.n, solved.Stage())
 	}
-	if k.n.NChildren() != 0 { // no focus node in Solved: SCIPgetFocusNode must not be called
-		t.Fatal("children after solving")
-	}
-	if c, err := k.n.TryChildren(); c != nil || err != nil {
+	// A completed solve deletes the remaining tree, so the stored focus
+	// node is gone; NChildren must not reach SCIPgetFocusNode or the freed
+	// node. After a node-limit stop the same handle can still be live, and
+	// NChildren then reports 0 because there is no focus node in Solved —
+	// that path is covered when the node is still in the tree.
+	expectErrorPanic(t, "NChildren after the node was deleted", RetcodeInvalidCall, func() { k.n.NChildren() })
+	if c, err := k.n.TryChildren(); c != nil || !errors.Is(err, RetcodeInvalidCall) {
 		t.Fatalf("TryChildren after solving: %v %v", c, err)
 	}
 }

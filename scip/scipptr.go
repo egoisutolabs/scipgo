@@ -143,10 +143,20 @@ func newScip() (*Scip, error) {
 	s := &Scip{raw: scipPtr}
 	forgetCopy(scipPtr)         // the address may have belonged to a freed sub-SCIP
 	discardRowsOfOwner(scipPtr) // its stale row entries are dangling: drop, never release
+	dropNodeState(scipPtr)      // ditto for node-deletion tombstones of a previous occupant
 	instances.Lock()
 	instances.m[scipPtr] = weak.Make(s)
 	instances.Unlock()
 	runtime.SetFinalizer(s, (*Scip).release)
+	// Node handles are reachable without a Go plugin: after a solve that
+	// stops on a limit the stage is still Solving, and Leaves, Children,
+	// Siblings and BestNode return live nodes. The NODEDELETE tracker
+	// therefore has to be present before the first solve, not only once a
+	// plugin is included.
+	if err := s.includeNodeTracker(); err != nil {
+		_ = s.free()
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -226,6 +236,8 @@ func (s *Scip) free() error {
 	// them, and the tombstones, like the copy teardown does.
 	discardRowsOfOwner(raw)
 	purgeDeadRows(raw)
+	purgeDeadNodes(raw)
+	dropNodeState(raw)
 	// Drop panics stashed by plugin free callbacks: the raw pointer may be
 	// reused by a later SCIPcreate, which would otherwise rethrow them.
 	if ps := takePanics(s.raw); len(ps) > 0 && firstErr == nil {
@@ -790,6 +802,49 @@ func (s *Scip) includeInterruptForwarder() error {
 	}
 	s.fwdIncluded = true
 	return nil
+}
+
+// nodeTrackerName is the SCIP name of the internal NODEDELETE handler.
+const nodeTrackerName = "scipgo_nodes"
+
+// nodeTracker records a tombstone when SCIP is about to free a node, so a
+// retained Node handle reports InvalidCall instead of reaching C with a
+// dangling pointer. Copyable so sub-SCIP copies and SolveConcurrent workers
+// track the nodes of the instance they run in.
+type nodeTracker struct{}
+
+func (nodeTracker) GetEventMask() EventMask { return EventMaskNodeDelete }
+
+func (nodeTracker) Execute(model Model, _ EventhdlrPlugin, event Event) {
+	defer runtime.KeepAlive(model.scip.root()) // pin the owner for the C event read
+	poisonNode(model.scip.raw, C.SCIPeventGetNode(event.raw))
+}
+
+// Copyable; see nodeTracker.
+func (nodeTracker) Copy() any { return nodeTracker{} }
+
+// includeNodeTracker adds the deletion tracker once. An instance may also
+// have received it through a plugin copy, which does not go through here,
+// so existence is checked by name — verifying through the Go plugin
+// registry that the handler found under the name is really this tracker,
+// since the name is reserved: an application squatting on it gets the
+// duplicate-include error from SCIP rather than silently losing node
+// liveness.
+func (s *Scip) includeNodeTracker() error {
+	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	// SCIPincludeEventhdlr is legal in Init and Problem only.
+	if st := Stage(int(C.SCIPgetStage(s.raw))); st > StageProblem {
+		return nil
+	}
+	nodeStateOf(s.raw)
+	cn := cString(nodeTrackerName)
+	defer freeCString(cn)
+	if h := C.SCIPfindEventhdlr(s.raw, cn); h != nil {
+		if _, ours := plugins.get(uintptr(C.scipgo_eventhdlrId(h))).(nodeTracker); ours {
+			return nil
+		}
+	}
+	return s.includeEventhdlr(nodeTrackerName, "records NODEDELETE tombstones for Node handles", nodeTracker{})
 }
 
 // SCIP's task processing interface is one process-wide thread pool: an
@@ -1453,6 +1508,7 @@ func (s *Scip) freeTransform() error {
 		// not grow one entry per released row address over the process
 		// lifetime.
 		purgeDeadRows(s.raw)
+		purgeDeadNodes(s.raw)
 		err = relErr // a row that could not be released is still outstanding
 	}
 	return err
@@ -1592,6 +1648,21 @@ func (s *Scip) includeBranchRule(name, desc string, priority, maxdepth int32, ma
 
 func (s *Scip) includeEventhdlr(name, desc string, eventhdlr Eventhdlr) error {
 	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	// A copy of the tracker into a Go-created target that already included
+	// it at SCIPcreate must succeed: both sides of copyPluginsTo own one.
+	if name == nodeTrackerName {
+		if _, ours := eventhdlr.(nodeTracker); ours {
+			nodeStateOf(s.raw)
+			cn := cString(name)
+			h := C.SCIPfindEventhdlr(s.raw, cn)
+			freeCString(cn)
+			if h != nil {
+				if _, found := plugins.get(uintptr(C.scipgo_eventhdlrId(h))).(nodeTracker); found {
+					return nil
+				}
+			}
+		}
+	}
 	cn, cd := cString(name), cString(desc)
 	defer func() { freeCString(cn); freeCString(cd) }()
 	data := plugins.put(eventhdlr, s.raw)

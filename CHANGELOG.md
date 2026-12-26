@@ -30,6 +30,13 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Reject a `Node` handle after SCIP deletes the underlying node.
+  `NODEDELETE` tombstones make every `Node` method and every `Model`
+  method that takes a `Node` report `RetcodeInvalidCall` (`node was
+  deleted`) instead of passing a dangling pointer to C. Live handles
+  (the focus node, its parent, open nodes passed to `Nodesel.Comp`)
+  behave as before. Tombstones are purged at `FreeTransform` and
+  instance teardown.
 - Release binding-owned row captures after adds and during teardown,
   including rows created by sub-SCIP callbacks. Retained rows remain
   inspectable through SCIP's own capture.
