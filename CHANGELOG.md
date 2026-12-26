@@ -12,9 +12,11 @@ uses [Semantic Versioning](https://semver.org/).
   `DropVarEvent`, `CatchRowEvent` and `DropRowEvent`, with `Try*` forms.
   Bound, objective, domain and row-change events now reach `Execute`.
   `Event.Row` returns the row of a row event, and `Event.Var` covers every
-  per-variable event type. Outstanding catches are dropped when the solve
-  exits; a catch whose object SCIP freed is forgotten. Catches are
-  accepted only on handlers registered through the binding.
+  per-variable event type. Variable catches survive an internal restart
+  during the same `Solve` call. Row catches are dropped at every solve
+  exit, including a restart; remaining catches are dropped when the solve
+  finally exits. A catch whose object SCIP freed is forgotten. Catches
+  are accepted only on handlers registered through the binding.
 - `SetLeakFunc` to replace the process-wide hook that reports a `Model`
   collected without `Free`. The default writes one line to stderr naming
   where the model was created; passing `nil` restores that default.
@@ -51,6 +53,11 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keep per-variable event catches across an internal SCIP restart during
+  a single `Solve` call. Restart `EXITSOL` no longer drops those
+  subscriptions, so handlers that catch once keep receiving bound events
+  and `DropVarEvent` still finds the catch. Row catches are still dropped
+  before SCIP frees the LP rows.
 - Reject a `Node` handle after SCIP deletes the underlying node.
   `NODEDELETE` tombstones make every `Node` method and every `Model`
   method that takes a `Node` report `RetcodeInvalidCall` (`node was
