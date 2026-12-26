@@ -135,6 +135,12 @@ func TestWeakWrapperDoesNotReportLeak(t *testing.T) {
 }
 
 func TestSetLeakFuncNilRestoresStderr(t *testing.T) {
+	// Flush finalizers left by earlier tests into the suite hook first.
+	for i := 0; i < 3; i++ {
+		runtime.GC()
+	}
+	waitLeakIdle()
+
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -142,8 +148,9 @@ func TestSetLeakFuncNilRestoresStderr(t *testing.T) {
 	old := os.Stderr
 	os.Stderr = w
 	t.Cleanup(func() {
-		os.Stderr = old
 		SetLeakFunc(suiteLeakFunc)
+		waitLeakIdle()
+		os.Stderr = old
 		_ = r.Close()
 		_ = w.Close()
 	})
@@ -156,26 +163,92 @@ func TestSetLeakFuncNilRestoresStderr(t *testing.T) {
 	}
 	drop()
 
+	var mu sync.Mutex
+	var buf bytes.Buffer
+	readDone := make(chan error, 1)
+	go func() {
+		tmp := make([]byte, 256)
+		for {
+			n, err := r.Read(tmp)
+			if n > 0 {
+				mu.Lock()
+				buf.Write(tmp[:n])
+				mu.Unlock()
+			}
+			if err != nil {
+				readDone <- err
+				return
+			}
+		}
+	}()
+
 	deadline := time.Now().Add(10 * time.Second)
+	sawLeak := false
 	for time.Now().Before(deadline) {
 		runtime.GC()
 		runtime.GC()
+		mu.Lock()
+		got := buf.String()
+		mu.Unlock()
+		if strings.Contains(got, "was not freed; call Model.Free") {
+			sawLeak = true
+			break
+		}
 		time.Sleep(10 * time.Millisecond)
 	}
 
+	// Switch off the stderr writer and wait for any in-flight default hook
+	// before restoring os.Stderr, so the race detector does not see a write
+	// of that global concurrent with defaultLeakFunc reading it.
+	SetLeakFunc(suiteLeakFunc)
+	waitLeakIdle()
 	os.Stderr = old
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	var buf bytes.Buffer
-	if _, err := io.Copy(&buf, r); err != nil {
+	if err := <-readDone; err != nil && err != io.EOF {
 		t.Fatal(err)
 	}
+	mu.Lock()
 	got := buf.String()
-	if !strings.Contains(got, "was not freed; call Model.Free") {
+	mu.Unlock()
+	if !sawLeak || !strings.Contains(got, "was not freed; call Model.Free") {
 		t.Fatalf("SetLeakFunc(nil) did not restore stderr; got %q", got)
 	}
 	if !strings.Contains(got, "leak_test.go:") {
 		t.Fatalf("stderr leak line %q does not name leak_test.go", got)
 	}
+}
+
+func TestLeakHookMayCallSetLeakFunc(t *testing.T) {
+	for i := 0; i < 3; i++ {
+		runtime.GC()
+	}
+	waitLeakIdle()
+
+	done := make(chan struct{})
+	SetLeakFunc(func(string) {
+		SetLeakFunc(suiteLeakFunc)
+		close(done)
+	})
+	t.Cleanup(func() { SetLeakFunc(suiteLeakFunc) })
+
+	drop := func() {
+		model := NewModel().HideOutput()
+		_ = model.Stage()
+	}
+	drop()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		runtime.GC()
+		runtime.GC()
+		select {
+		case <-done:
+			return
+		default:
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	t.Fatal("leak hook deadlocked or never ran when calling SetLeakFunc")
 }

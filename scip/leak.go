@@ -11,11 +11,14 @@ import (
 )
 
 // leakHook is the process-global reporter for models collected without Free.
-// The default writes one line to stderr. Like errLog, the mutex serialises
-// SetLeakFunc against the hook itself.
+// The default writes one line to stderr. The mutex guards fn only: reportLeak
+// copies the hook and releases the lock before calling it, so the hook may
+// call SetLeakFunc. inFlight counts reporters that have copied a hook and
+// not yet returned, so a test can wait until a replaced hook is idle.
 var leakHook struct {
-	mu sync.Mutex
-	fn func(msg string)
+	mu       sync.Mutex
+	fn       func(msg string)
+	inFlight sync.WaitGroup
 }
 
 func defaultLeakFunc(msg string) {
@@ -27,9 +30,9 @@ func defaultLeakFunc(msg string) {
 // created. Passing nil restores that default.
 //
 // The hook runs on the finalizer goroutine and must not call into SCIP.
-// A panicking fn makes a test suite fail loudly on leaked models: the
-// panic is not recovered, and an unrecovered panic on the finalizer
-// goroutine terminates the process.
+// The hook may call SetLeakFunc. A panicking fn makes a test suite fail
+// loudly on leaked models: the panic is not recovered, and an unrecovered
+// panic on the finalizer goroutine terminates the process.
 func SetLeakFunc(fn func(msg string)) {
 	leakHook.mu.Lock()
 	defer leakHook.mu.Unlock()
@@ -44,12 +47,19 @@ func reportLeak(site string) {
 	}
 	msg := fmt.Sprintf("scip: Model created at %s was not freed; call Model.Free", site)
 	leakHook.mu.Lock()
-	defer leakHook.mu.Unlock()
 	fn := leakHook.fn
+	leakHook.inFlight.Add(1)
+	leakHook.mu.Unlock()
+	defer leakHook.inFlight.Done()
 	if fn == nil {
 		fn = defaultLeakFunc
 	}
 	fn(msg)
+}
+
+// waitLeakIdle blocks until every reporter that copied a hook has returned.
+func waitLeakIdle() {
+	leakHook.inFlight.Wait()
 }
 
 // creationSite records the first user frame above package scip as file:line.
