@@ -3,7 +3,6 @@ package scip
 import (
 	"fmt"
 	"math"
-	"runtime"
 	"unicode"
 )
 
@@ -45,7 +44,6 @@ func SetParam(m Model, name string, value any) (Model, error) {
 // parameter. Go's rune type is an int32, so this is also the path a
 // character literal takes.
 func (m Model) setInt32Param(name string, v int32) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if m.scip.alive() && m.scip.isCharParam(name) {
 		if v < 0 || v > unicode.MaxASCII {
 			return m, m.invalid("SetCharParam", RetcodeInvalidData, fmt.Sprintf("%s: rune %d is not a single ASCII byte", name, v))

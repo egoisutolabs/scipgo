@@ -10,7 +10,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"runtime"
 	"strings"
 	"sync"
 	"weak"
@@ -117,9 +116,8 @@ func (s *logSink) emit(level LogLevel, line string) {
 // C memory, so C stores the id instead. The registry holds the sink only
 // weakly — the owning Scip holds the strong reference — because a callback
 // that captures its Model must not root the model through an immortal global
-// map: that would stop the finalizer from ever running SCIPfree, and the
-// free callback (fired when SCIP releases the handler, including from
-// SCIPfree) deletes the entry.
+// map. The free callback (fired when SCIP releases the handler, including
+// from SCIPfree) deletes the entry.
 var logSinks = struct {
 	mu   sync.Mutex
 	next uintptr
@@ -183,7 +181,6 @@ func GoMessageHdlrFree(id C.uintptr_t) (ret C.SCIP_RETCODE) {
 // adapters, so the staging rule is implemented once; op names the public
 // method the caller used, which is what errors carry.
 func (m Model) trySetLog(op string, fn func(level LogLevel, line string)) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard(op); err != nil {
 		return err
 	}
@@ -209,8 +206,8 @@ func (m Model) trySetLog(op string, fn func(level LogLevel, line string)) error 
 	}
 	// The owning instance keeps the sink alive; the registry holds it only
 	// weakly, so a callback capturing its Model cannot root the model
-	// through the registry and block its finalizer. Set only after the
-	// install succeeded, so a failed replacement leaves the old sink held.
+	// through the registry. Set only after the install succeeded, so a
+	// failed replacement leaves the old sink held.
 	if r := m.scip.root(); r != nil {
 		r.logSink = sink
 	}
@@ -229,8 +226,8 @@ func (m Model) trySetLog(op string, fn func(level LogLevel, line string)) error 
 // call into SCIP — through any Model — nor swap the sink: a nested message
 // or error would wait for that lock forever. A callback that captures its
 // Model keeps the model alive — the same contract custom plugins already
-// have — so release the model with Free for deterministic cleanup rather
-// than relying on the finalizer. Concurrent solves share the one handler,
+// have — so release the model with Free. Concurrent solves share the one
+// handler,
 // and SCIP's callbacks carry no worker identity, so lines emitted from
 // different workers can interleave at fragment granularity — one emitted
 // line may be assembled from two workers' fragments; SCIP's own default
@@ -251,7 +248,6 @@ func (m Model) SetLogFunc(fn func(level LogLevel, line string)) Model {
 // TrySetLogFunc for the staging and threading rules. It returns an error
 // rather than panicking when the sink cannot be installed.
 func (m Model) TrySetLogWriter(w io.Writer) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	// The liveness guard runs before argument validation, so a dead model
 	// reports RetcodeInvalidCall like every other method, not the sink's
 	// RetcodeInvalidData.
@@ -278,7 +274,6 @@ func (m Model) SetLogWriter(w io.Writer) Model {
 // the message; see TrySetLogFunc for the staging and threading rules. It
 // returns an error rather than panicking when the sink cannot be installed.
 func (m Model) TrySetLogger(logger *slog.Logger) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetLogger"); err != nil {
 		return err
 	}

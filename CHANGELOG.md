@@ -63,6 +63,12 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `Model.Free` is required to release a SCIP instance. Callback `Model`s
+  and handles hold the instance strongly, and the `runtime.KeepAlive`
+  pins that guarded finalizer-driven release are gone. The finalizer
+  remains a leak reporter: it warns (or panics, through `SetLeakFunc`)
+  when a model is collected without `Free`, and it does not free C
+  memory.
 - Solving no longer installs SCIP's Ctrl-C handler. `misc/catchctrlc` is
   off for every instance the binding creates, so a host that uses
   `signal.Notify` or `signal.NotifyContext` receives SIGINT during
@@ -85,9 +91,6 @@ uses [Semantic Versioning](https://semver.org/).
   After a node limit past the root, SCIP 10.1.1 may leave the current
   node LP infeasible, so reduced costs are reported only while that LP
   is optimal.
-- The finalizer reports a leak before freeing a `Model` collected without
-  `Free`. Step 2 of #24, which would make `Free` the only release path, is
-  still planned separately.
 - The deprecated `Presolver` alias for `PresolverPlugin` is withdrawn.
   `Presolver` is now the interface a Go presolver implements, matching
   the other plugin kinds. Use `PresolverPlugin` for the wrapper.

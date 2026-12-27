@@ -5,8 +5,6 @@ package scip
 */
 import "C"
 
-import "runtime"
-
 // ------------------------------------------------------------- solutions
 
 func (m Model) sol(op string, raw *C.SCIP_SOL, err error) (Solution, error) {
@@ -19,7 +17,6 @@ func (m Model) sol(op string, raw *C.SCIP_SOL, err error) (Solution, error) {
 // TryCreateSol creates a new solution initialized to zero. The solution is
 // attributed to no heuristic; see TryCreateSolFor.
 func (m Model) TryCreateSol() (Solution, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("CreateSol"); err != nil {
 		return Solution{}, err
 	}
@@ -37,7 +34,6 @@ func (m Model) CreateSol() Solution {
 // TryCreateOrigSol creates a new solution in the original space. The solution
 // is attributed to no heuristic; see TryCreateOrigSolFor.
 func (m Model) TryCreateOrigSol() (Solution, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("CreateOrigSol"); err != nil {
 		return Solution{}, err
 	}
@@ -59,7 +55,6 @@ func (m Model) CreateOrigSol() Solution {
 // fixes only some variables and lets the solver complete the rest. The
 // solution is attributed to no heuristic; see TryCreatePartialSolFor.
 func (m Model) TryCreatePartialSol() (Solution, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("CreatePartialSol"); err != nil {
 		return Solution{}, err
 	}
@@ -80,7 +75,6 @@ func (m Model) CreatePartialSol() Solution {
 // Solution.Heuristic reports; see also HeuristicPlugin.NSolsFound for how
 // per-heuristic counters actually accrue.
 func (m Model) tryCreateSolFor(op string, create func(heur *C.SCIP_HEUR) (*C.SCIP_SOL, error), h HeuristicPlugin) (Solution, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard(op); err != nil {
 		return Solution{}, err
 	}
@@ -94,7 +88,6 @@ func (m Model) tryCreateSolFor(op string, create func(heur *C.SCIP_HEUR) (*C.SCI
 // TryCreateSolFor creates a new solution initialized to zero and attributed
 // to heur, so the solution records heur as its creator; see Solution.Heuristic.
 func (m Model) TryCreateSolFor(h HeuristicPlugin) (Solution, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return m.tryCreateSolFor("CreateSolFor", func(heur *C.SCIP_HEUR) (*C.SCIP_SOL, error) {
 		return m.scip.createSol(false, heur)
 	}, h)
@@ -111,7 +104,6 @@ func (m Model) CreateSolFor(h HeuristicPlugin) Solution {
 // TryCreateOrigSolFor creates a new solution in the original space,
 // attributed to heur; see TryCreateSolFor.
 func (m Model) TryCreateOrigSolFor(h HeuristicPlugin) (Solution, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return m.tryCreateSolFor("CreateOrigSolFor", func(heur *C.SCIP_HEUR) (*C.SCIP_SOL, error) {
 		return m.scip.createSol(true, heur)
 	}, h)
@@ -128,7 +120,6 @@ func (m Model) CreateOrigSolFor(h HeuristicPlugin) Solution {
 // TryCreatePartialSolFor creates a new partial solution attributed to heur;
 // see TryCreatePartialSol and TryCreateSolFor.
 func (m Model) TryCreatePartialSolFor(h HeuristicPlugin) (Solution, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return m.tryCreateSolFor("CreatePartialSolFor", func(heur *C.SCIP_HEUR) (*C.SCIP_SOL, error) {
 		return m.scip.createPartialSol(heur)
 	}, h)
@@ -147,7 +138,6 @@ func (m Model) CreatePartialSolFor(h HeuristicPlugin) Solution {
 // a *CallbackPanic if a constraint handler panicked while checking it, or an
 // *Error for a SCIP failure.
 func (m Model) AddSol(sol *Solution) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("AddSol"); err != nil {
 		return err
 	}
@@ -172,7 +162,6 @@ func (m Model) AddSol(sol *Solution) error {
 
 // TryBestSol returns the best solution, and whether one exists.
 func (m Model) TryBestSol() (Solution, bool, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.query("BestSol", stagesBestSol); err != nil {
 		return Solution{}, false, err
 	}
@@ -189,14 +178,12 @@ func (m Model) BestSol() (Solution, bool) {
 
 // NSols returns the number of solutions found by the optimization model.
 func (m Model) NSols() int {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.query("NSols", stagesTrans))
 	return m.scip.nSols()
 }
 
 // GetSols returns all solutions stored in the solution storage.
 func (m Model) GetSols() []Solution {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.query("GetSols", stagesTrans))
 	return scipSols(m.scip)
 }
@@ -206,7 +193,6 @@ func (m Model) GetSols() []Solution {
 // TryObjVal returns the objective value of the best solution found (the
 // primal bound); SCIP only permits this once the problem is transformed.
 func (m Model) TryObjVal() (float64, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.query("ObjVal", stagesTransformed); err != nil {
 		return 0, err
 	}
@@ -222,7 +208,6 @@ func (m Model) ObjVal() float64 {
 
 // TryBestBound returns the best bound (dual bound) proven so far.
 func (m Model) TryBestBound() (float64, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.query("BestBound", stagesTransformed); err != nil {
 		return 0, err
 	}
@@ -238,7 +223,6 @@ func (m Model) BestBound() float64 {
 
 // TryNNodes returns the number of nodes explored.
 func (m Model) TryNNodes() (int, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.query("NNodes", stagesOrig); err != nil {
 		return 0, err
 	}
@@ -254,7 +238,6 @@ func (m Model) NNodes() int {
 
 // TrySolvingTime returns the total solving time in seconds.
 func (m Model) TrySolvingTime() (float64, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.query("SolvingTime", stagesSolvingTime); err != nil {
 		return 0, err
 	}
@@ -270,14 +253,12 @@ func (m Model) SolvingTime() float64 {
 
 // NLpIterations returns the number of LP iterations performed.
 func (m Model) NLpIterations() int {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.query("NLpIterations", stagesLPIter))
 	return m.scip.nLPIterations()
 }
 
 // TryStatsJSON returns the solving statistics in JSON format.
 func (m Model) TryStatsJSON() (string, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("StatsJSON"); err != nil {
 		return "", err
 	}
@@ -294,7 +275,6 @@ func (m Model) StatsJSON() string {
 
 // WriteStatsJSON writes the solving statistics in JSON format to the given path.
 func (m Model) WriteStatsJSON(path string) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("WriteStatsJSON"); err != nil {
 		return err
 	}
@@ -305,7 +285,6 @@ func (m Model) WriteStatsJSON(path string) error {
 
 // TryFocusNode returns the node currently being processed.
 func (m Model) TryFocusNode() (Node, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.query("FocusNode", stagesFocus); err != nil {
 		return Node{}, err
 	}
@@ -326,7 +305,6 @@ func (m Model) FocusNode() Node {
 
 // TryCreateChild creates a new child of the focus node and returns it.
 func (m Model) TryCreateChild() (Node, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	// createChild reads SCIPgetLocalTransEstimate, which aborts outside solving.
 	if err := m.query("CreateChild", stagesSolving); err != nil {
 		return Node{}, err
@@ -357,7 +335,6 @@ func (m Model) wrapNode(ptr *C.SCIP_NODE) *Node {
 // panics with *Error, and outside the solving stage there is no tree, so the
 // answer is nil rather than an abort inside SCIP.
 func (m Model) treeNode(op string, get func() *C.SCIP_NODE) *Node {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard(op))
 	if !stagesSolving.has(m.scip.stage()) {
 		return nil
@@ -366,7 +343,6 @@ func (m Model) treeNode(op string, get func() *C.SCIP_NODE) *Node {
 }
 
 func (m Model) treeNodes(op string, allowed stageSet, get func() []*C.SCIP_NODE) []Node {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard(op))
 	if !allowed.has(m.scip.stage()) {
 		return nil
@@ -426,7 +402,6 @@ func (m Model) wrapNodes(ptrs []*C.SCIP_NODE) []Node {
 
 // NodeGetNAddedConss returns the number of added constraints to the given node.
 func (m Model) NodeGetNAddedConss(node *Node) int {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("NodeGetNAddedConss"))
 	must(m.checkNode("NodeGetNAddedConss", node))
 	return m.scip.nodeGetNAddedConss(*node)
@@ -435,7 +410,6 @@ func (m Model) NodeGetNAddedConss(node *Node) int {
 // VarInProb gets the variable in the current problem given its index, if it
 // exists.
 func (m Model) VarInProb(varProbID int) (Variable, bool) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.query("VarInProb", stagesTrans))
 	v := varFromID(m.scip.raw, varProbID)
 	if v == nil {
@@ -447,7 +421,6 @@ func (m Model) VarInProb(varProbID int) (Variable, bool) {
 // TryAddCut adds a new cut (row) to the LP. It reports whether the row is
 // infeasible from the local bounds.
 func (m Model) TryAddCut(cut Row, forceCut bool) (bool, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("AddCut"); err != nil {
 		return false, err
 	}
@@ -474,7 +447,6 @@ func (m Model) AddCut(cut Row, forceCut bool) bool {
 
 // CurrentVal returns the value of a variable in the current LP/pseudo solution.
 func (m Model) CurrentVal(v Variable) float64 {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.query("CurrentVal", stagesVarSol))
 	must(m.checkVars("CurrentVal", v))
 	return float64(C.SCIPgetSolVal(m.scip.raw, nil, v.raw))
@@ -483,7 +455,6 @@ func (m Model) CurrentVal(v Variable) float64 {
 // TryStartProbing starts probing at the current node. The returned Prober
 // must be ended with End.
 func (m Model) TryStartProbing() (*Prober, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("StartProbing"); err != nil {
 		return nil, err
 	}
@@ -503,7 +474,6 @@ func (m Model) StartProbing() *Prober {
 // TryStartDiving starts diving at the current node. The returned Diver must
 // be ended with End.
 func (m Model) TryStartDiving() (*Diver, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	// SCIPisLPConstructed and SCIPstartDive abort outside solving.
 	if err := m.query("StartDiving", stagesSolving); err != nil {
 		return nil, err
@@ -531,21 +501,18 @@ func (m Model) StartDiving() *Diver {
 
 // LpObjVal returns the objective value of the current LP relaxation.
 func (m Model) LpObjVal() float64 {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.query("LpObjVal", stagesSolving))
 	return m.scip.lpObjVal()
 }
 
 // LpStatus returns the status of the current LP solve.
 func (m Model) LpStatus() LPStatus {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.query("LpStatus", stagesSolving))
 	return m.scip.lpStatus()
 }
 
 // TrySetUbNode changes the upper bound of the variable in a given node.
 func (m Model) TrySetUbNode(node *Node, v Variable, ub float64) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetUbNode"); err != nil {
 		return err
 	}
@@ -564,7 +531,6 @@ func (m Model) SetUbNode(node *Node, v Variable, ub float64) { must(m.TrySetUbNo
 
 // TrySetLbNode changes the lower bound of the variable in a given node.
 func (m Model) TrySetLbNode(node *Node, v Variable, lb float64) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetLbNode"); err != nil {
 		return err
 	}
@@ -621,7 +587,6 @@ func (m Model) TightenVarUb(v Variable, bound float64) (infeasible, tightened bo
 }
 
 func (m Model) tightenVar(op string, v Variable, bound float64, lower bool) (bool, bool, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.query(op, stagesTightenVar); err != nil {
 		return false, false, err
 	}

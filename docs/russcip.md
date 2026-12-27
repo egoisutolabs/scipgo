@@ -24,7 +24,7 @@ page maps one to the other and lists what differs.
 | `SCIPBranchRule`, `SCIPHeur`, ... wrappers | `BranchRulePlugin`, `HeuristicPlugin`, ... |
 | `model.set_data(v)`, `model.get_data::<T>()` | `scip.SetData(model, v)`, `scip.GetData[T](model)` |
 | `model.set_param::<T>(name, v)`, `model.param::<T>(name)` | `scip.SetParam(model, name, v)`, `scip.GetParam(model, name, &out)`, and typed forms |
-| `Drop` on `Model`, `Prober`, `Diver` | `Model.Free`, `Prober.End`, `Diver.End`; a finalizer reports a leak and still frees a model collected without `Free` |
+| `Drop` on `Model`, `Prober`, `Diver` | `Model.Free`, `Prober.End`, `Diver.End`; a finalizer reports a leak if a model is collected without `Free` |
 
 Method names follow Go conventions: `add_cons_set_part` is
 `AddConsSetPart`, `n_vars` is `NVars`, `obj_val` is `ObjVal`. Plugin
@@ -46,8 +46,7 @@ on the `Result`, the plain form where you would `unwrap`.
 **No destructors.** `Prober` and `Diver` sessions are ended with an
 explicit `End`. SCIP instances are freed by `Model.Free`. A model
 collected without `Free` is reported as a leak through `SetLeakFunc`
-(stderr by default) and then freed by a finalizer; `Free` is the expected
-path.
+(stderr by default); `Free` is required.
 
 **Solutions are consumed explicitly.** `AddSol` takes a `*Solution` so it
 can invalidate the handle it consumes, where russcip takes the value by

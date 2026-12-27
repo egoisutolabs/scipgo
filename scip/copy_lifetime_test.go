@@ -24,7 +24,7 @@ func TestSameRootCopyRenewsStaleNativeIdentity(t *testing.T) {
 		t.Fatal("copy has no native identity marker")
 	}
 	old = mustRead(t, old, testFile("simple.mps")).Solve()
-	stale := NewRow().Name("old_copy_row").AddTo(Model{scip: weakScip(old.scip.raw)})
+	stale := NewRow().Name("old_copy_row").AddTo(Model{scip: callbackScip(old.scip.raw)})
 	rowOwners.Lock()
 	previousOwner := rowOwners.rows[stale.raw]
 	rowOwners.Unlock()
@@ -48,7 +48,7 @@ func TestSameRootCopyRenewsStaleNativeIdentity(t *testing.T) {
 	rowOwners.Lock()
 	rowOwners.rows[stale.raw] = previousOwner
 	rowOwners.Unlock()
-	escaped := weakScip(target.scip.raw).newRow(stale.raw)
+	escaped := callbackScip(target.scip.raw).newRow(stale.raw)
 	escaped.inc = stale.inc
 
 	before := rowCount()
@@ -73,7 +73,7 @@ func TestSameRootCopyRenewsStaleNativeIdentity(t *testing.T) {
 	}
 
 	target = mustRead(t, target, testFile("simple.mps")).Solve()
-	callback := Model{scip: weakScip(target.scip.raw)}
+	callback := Model{scip: callbackScip(target.scip.raw)}
 	row := NewRow().Name("current_copy_row").AddTo(callback)
 	// Another plugin registering in this same live native instance must not
 	// renew its incarnation or drop the row just created by a sibling.

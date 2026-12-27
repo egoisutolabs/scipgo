@@ -8,7 +8,6 @@ import "C"
 import (
 	"context"
 	"fmt"
-	"runtime"
 )
 
 // Infinity is SCIP's notion of positive infinity.
@@ -85,7 +84,6 @@ func MinimalModel() Model {
 
 // TryIncludeDefaultPlugins includes all of SCIP's default plugins.
 func (m Model) TryIncludeDefaultPlugins() (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("IncludeDefaultPlugins"); err != nil {
 		return m, err
 	}
@@ -102,7 +100,6 @@ func (m Model) IncludeDefaultPlugins() Model {
 
 // TryCreateProb creates a new problem with the given name.
 func (m Model) TryCreateProb(name string) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("CreateProb"); err != nil {
 		return m, err
 	}
@@ -122,7 +119,6 @@ func (m Model) CreateProb(name string) Model {
 // it. FreeTransform does not discard that, so call CreateProb (or Free the
 // model and create a new one) before reusing it.
 func (m Model) ReadProb(filename string) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("ReadProb"); err != nil {
 		return Model{}, err
 	}
@@ -134,7 +130,6 @@ func (m Model) ReadProb(filename string) (Model, error) {
 
 // TrySetObjSense sets the objective sense.
 func (m Model) TrySetObjSense(sense ObjSense) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetObjSense"); err != nil {
 		return m, err
 	}
@@ -153,7 +148,6 @@ func (m Model) SetObjSense(sense ObjSense) Model {
 
 // TryMaximize sets the objective sense to maximize.
 func (m Model) TryMaximize() (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("Maximize"); err != nil {
 		return m, err
 	}
@@ -162,7 +156,6 @@ func (m Model) TryMaximize() (Model, error) {
 
 // TryMinimize sets the objective sense to minimize.
 func (m Model) TryMinimize() (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("Minimize"); err != nil {
 		return m, err
 	}
@@ -185,7 +178,6 @@ func (m Model) Minimize() Model {
 
 // TrySetObjIntegral informs SCIP that the objective value is always integral.
 func (m Model) TrySetObjIntegral() (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetObjIntegral"); err != nil {
 		return m, err
 	}
@@ -204,7 +196,6 @@ func (m Model) SetObjIntegral() Model {
 // a *CallbackPanic; a SCIP failure as an *Error. The model stays usable in
 // either case.
 func (m Model) TrySolve() (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("Solve"); err != nil {
 		return m, err
 	}
@@ -217,7 +208,6 @@ func (m Model) TrySolve() (Model, error) {
 // also tries to include the interrupt forwarder, so the Go-side stop flag
 // has a consumer even on a model built without IncludeDefaultPlugins.
 func (m Model) solveCore(op string) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.scip.includeInterruptForwarder(); err != nil {
 		return m, m.wrap(op, err, "")
 	}
@@ -241,7 +231,6 @@ func (m Model) Solve() Model {
 // number of threads can be controlled with the parallel/maxnthreads
 // parameter. Errors are reported as for TrySolve.
 func (m Model) TrySolveConcurrent() (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SolveConcurrent"); err != nil {
 		return m, err
 	}
@@ -254,7 +243,6 @@ func (m Model) TrySolveConcurrent() (Model, error) {
 // model's concurrent solve to release SCIP's process-wide thread pool be
 // abandoned when it is done, so a deadline is honored even while queued.
 func (m Model) solveConcurrentCore(op string, ctx context.Context) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	var wait <-chan struct{}
 	if ctx != nil {
 		wait = ctx.Done()
@@ -335,7 +323,6 @@ func (m Model) SolveConcurrentContext(ctx context.Context) (Model, error) {
 // request so it cannot be lost to solve startup — and attribute a
 // UserInterrupt to the context only when the interrupt actually landed.
 func (m Model) solveContext(ctx context.Context, op string, solve func() (Model, error)) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard(op); err != nil {
 		return m, err
 	}
@@ -367,21 +354,19 @@ func (m Model) solveContext(ctx context.Context, op string, solve func() (Model,
 
 // cancelled builds the *Error a cancelled solve reports.
 func (m Model) cancelled(op, detail string, cause error) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return &Error{Op: op, Stage: m.scip.stage(), Retcode: RetcodeError, Detail: detail, Cause: cause}
 }
 
-// TryFree releases the SCIP instance now instead of when the garbage
-// collector gets to it. Plugins that hold a Variable, Constraint or Model of
-// this instance keep it reachable forever, so call Free to break that cycle.
-// Every handle sharing the instance is invalid afterwards. Freeing twice is a
-// no-op.
+// TryFree releases the SCIP instance. Model.Free is required: the finalizer
+// only reports a leak and does not free C memory. Plugins that hold a
+// Variable, Constraint or Model of this instance keep it reachable, so call
+// Free to release SCIP and drop those registry entries. Every handle sharing
+// the instance is invalid afterwards. Freeing twice is a no-op.
 func (m Model) TryFree() error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if m.scip == nil {
 		return nil
 	}
-	if m.scip.weak {
+	if m.scip.callback() {
 		return m.invalid("Free", RetcodeInvalidCall, "the Model passed to a callback is owned by the running solve")
 	}
 	stage := m.scip.stage() // free() clears the instance, so read it first
@@ -401,7 +386,6 @@ func (m Model) Free() { must(m.TryFree()) }
 // the problem stage where variables and constraints can be added again,
 // useful for iterated solving.
 func (m Model) TryFreeTransform() (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("FreeTransform"); err != nil {
 		return m, err
 	}
@@ -425,7 +409,6 @@ func (m Model) FreeTransform() Model {
 // FindHeuristic finds a primal heuristic by its name (e.g. "completesol"), giving
 // access to its runtime statistics.
 func (m Model) FindHeuristic(name string) (HeuristicPlugin, bool) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("FindHeuristic"))
 	raw := m.scip.findHeur(name)
 	if raw == nil {
@@ -436,7 +419,6 @@ func (m Model) FindHeuristic(name string) (HeuristicPlugin, bool) {
 
 // Heuristics returns all primal heuristics included in the model.
 func (m Model) Heuristics() []HeuristicPlugin {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("Heuristics"))
 	n := int(C.SCIPgetNHeurs(m.scip.raw))
 	out := make([]HeuristicPlugin, 0, n)
@@ -448,7 +430,6 @@ func (m Model) Heuristics() []HeuristicPlugin {
 
 // Separators returns all separators included in the model.
 func (m Model) Separators() []SeparatorPlugin {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("Separators"))
 	n := int(C.SCIPgetNSepas(m.scip.raw))
 	out := make([]SeparatorPlugin, 0, n)
@@ -460,7 +441,6 @@ func (m Model) Separators() []SeparatorPlugin {
 
 // FindSeparator finds a separator by name.
 func (m Model) FindSeparator(name string) (SeparatorPlugin, bool) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("FindSeparator"))
 	raw := m.scip.findSepa(name)
 	if raw == nil {
@@ -471,7 +451,6 @@ func (m Model) FindSeparator(name string) (SeparatorPlugin, bool) {
 
 // Presolvers returns all presolvers included in the model.
 func (m Model) Presolvers() []PresolverPlugin {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("Presolvers"))
 	n := int(C.SCIPgetNPresols(m.scip.raw))
 	out := make([]PresolverPlugin, 0, n)
@@ -483,7 +462,6 @@ func (m Model) Presolvers() []PresolverPlugin {
 
 // FindPresolver finds a presolver by name.
 func (m Model) FindPresolver(name string) (PresolverPlugin, bool) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("FindPresolver"))
 	raw := m.scip.findPresol(name)
 	if raw == nil {
@@ -494,7 +472,6 @@ func (m Model) FindPresolver(name string) (PresolverPlugin, bool) {
 
 // Nodesels returns all node selectors included in the model.
 func (m Model) Nodesels() []NodeselPlugin {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("Nodesels"))
 	n := int(C.SCIPgetNNodesels(m.scip.raw))
 	out := make([]NodeselPlugin, 0, n)
@@ -507,7 +484,6 @@ func (m Model) Nodesels() []NodeselPlugin {
 // FindNodesel finds an included node selector by its name (e.g. "bfs"),
 // giving access to its priorities and statistics.
 func (m Model) FindNodesel(name string) (NodeselPlugin, bool) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("FindNodesel"))
 	raw := m.scip.findNodesel(name)
 	if raw == nil {
@@ -518,7 +494,6 @@ func (m Model) FindNodesel(name string) (NodeselPlugin, bool) {
 
 // BranchRules returns all branching rules included in the model.
 func (m Model) BranchRules() []BranchRulePlugin {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("BranchRules"))
 	n := int(C.SCIPgetNBranchrules(m.scip.raw))
 	out := make([]BranchRulePlugin, 0, n)
@@ -530,7 +505,6 @@ func (m Model) BranchRules() []BranchRulePlugin {
 
 // FindBranchRule finds a branching rule by its name (e.g. "relpscost").
 func (m Model) FindBranchRule(name string) (BranchRulePlugin, bool) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("FindBranchRule"))
 	raw := m.scip.findBranchrule(name)
 	if raw == nil {
@@ -541,7 +515,6 @@ func (m Model) FindBranchRule(name string) (BranchRulePlugin, bool) {
 
 // Pricers returns all variable pricers included in the model.
 func (m Model) Pricers() []PricerPlugin {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("Pricers"))
 	n := int(C.SCIPgetNPricers(m.scip.raw))
 	out := make([]PricerPlugin, 0, n)
@@ -553,7 +526,6 @@ func (m Model) Pricers() []PricerPlugin {
 
 // FindPricer finds a variable pricer by its name.
 func (m Model) FindPricer(name string) (PricerPlugin, bool) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("FindPricer"))
 	raw := m.scip.findPricer(name)
 	if raw == nil {
@@ -564,7 +536,6 @@ func (m Model) FindPricer(name string) (PricerPlugin, bool) {
 
 // Conshdlrs returns all constraint handlers included in the model.
 func (m Model) Conshdlrs() []ConshdlrPlugin {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("Conshdlrs"))
 	n := int(C.SCIPgetNConshdlrs(m.scip.raw))
 	out := make([]ConshdlrPlugin, 0, n)
@@ -576,7 +547,6 @@ func (m Model) Conshdlrs() []ConshdlrPlugin {
 
 // FindConshdlr finds a constraint handler by its name (e.g. "linear").
 func (m Model) FindConshdlr(name string) (ConshdlrPlugin, bool) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("FindConshdlr"))
 	raw := m.scip.findConshdlr(name)
 	if raw == nil {
@@ -587,7 +557,6 @@ func (m Model) FindConshdlr(name string) (ConshdlrPlugin, bool) {
 
 // Eventhdlrs returns all event handlers included in the model.
 func (m Model) Eventhdlrs() []EventhdlrPlugin {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("Eventhdlrs"))
 	n := int(C.SCIPgetNEventhdlrs(m.scip.raw))
 	out := make([]EventhdlrPlugin, 0, n)
@@ -599,7 +568,6 @@ func (m Model) Eventhdlrs() []EventhdlrPlugin {
 
 // FindEventhdlr finds an event handler by its name (e.g. "softtimelimit").
 func (m Model) FindEventhdlr(name string) (EventhdlrPlugin, bool) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("FindEventhdlr"))
 	raw := m.scip.findEventhdlr(name)
 	if raw == nil {
@@ -610,7 +578,6 @@ func (m Model) FindEventhdlr(name string) (EventhdlrPlugin, bool) {
 
 // Propagators returns all propagators included in the model.
 func (m Model) Propagators() []PropagatorPlugin {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("Propagators"))
 	n := int(C.SCIPgetNProps(m.scip.raw))
 	out := make([]PropagatorPlugin, 0, n)
@@ -622,7 +589,6 @@ func (m Model) Propagators() []PropagatorPlugin {
 
 // FindPropagator finds a propagator by its name (e.g. "probing").
 func (m Model) FindPropagator(name string) (PropagatorPlugin, bool) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("FindPropagator"))
 	raw := m.scip.findProp(name)
 	if raw == nil {
@@ -633,7 +599,6 @@ func (m Model) FindPropagator(name string) (PropagatorPlugin, bool) {
 
 // TrySetHeuristicPriority sets the priority of a primal heuristic.
 func (m Model) TrySetHeuristicPriority(h HeuristicPlugin, priority int32) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetHeuristicPriority"); err != nil {
 		return err
 	}
@@ -650,7 +615,6 @@ func (m Model) SetHeuristicPriority(h HeuristicPlugin, priority int32) {
 
 // TrySetSeparatorPriority sets the priority of a separator.
 func (m Model) TrySetSeparatorPriority(s SeparatorPlugin, priority int32) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetSeparatorPriority"); err != nil {
 		return err
 	}
@@ -667,7 +631,6 @@ func (m Model) SetSeparatorPriority(s SeparatorPlugin, priority int32) {
 
 // TrySetPresolverPriority sets the priority of a presolver.
 func (m Model) TrySetPresolverPriority(p PresolverPlugin, priority int32) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetPresolverPriority"); err != nil {
 		return err
 	}
@@ -684,7 +647,6 @@ func (m Model) SetPresolverPriority(p PresolverPlugin, priority int32) {
 
 // TrySetBranchRulePriority sets the priority of a branching rule.
 func (m Model) TrySetBranchRulePriority(b BranchRulePlugin, priority int32) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetBranchRulePriority"); err != nil {
 		return err
 	}
@@ -701,7 +663,6 @@ func (m Model) SetBranchRulePriority(b BranchRulePlugin, priority int32) {
 
 // TrySetNodeselStdPriority sets the standard priority of a node selector.
 func (m Model) TrySetNodeselStdPriority(n NodeselPlugin, priority int32) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetNodeselStdPriority"); err != nil {
 		return err
 	}
@@ -718,7 +679,6 @@ func (m Model) SetNodeselStdPriority(n NodeselPlugin, priority int32) {
 
 // TrySetNodeselMemSavePriority sets the memory-saving priority of a node selector.
 func (m Model) TrySetNodeselMemSavePriority(n NodeselPlugin, priority int32) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetNodeselMemSavePriority"); err != nil {
 		return err
 	}
@@ -735,7 +695,6 @@ func (m Model) SetNodeselMemSavePriority(n NodeselPlugin, priority int32) {
 
 // TryIncludeBranchRule includes a new branch rule in the model.
 func (m Model) TryIncludeBranchRule(name, desc string, priority, maxdepth int32, maxbounddist float64, rule BranchRule) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("IncludeBranchRule"); err != nil {
 		return err
 	}
@@ -753,7 +712,6 @@ func (m Model) IncludeBranchRule(name, desc string, priority, maxdepth int32, ma
 
 // TryIncludeNodesel includes a new node selector in the model.
 func (m Model) TryIncludeNodesel(name, desc string, stdPriority, memSavePriority int32, nodesel Nodesel) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("IncludeNodesel"); err != nil {
 		return err
 	}
@@ -770,7 +728,6 @@ func (m Model) IncludeNodesel(name, desc string, stdPriority, memSavePriority in
 
 // TryIncludeHeur includes a new primal heuristic in the model.
 func (m Model) TryIncludeHeur(name, desc string, priority int32, dispchar byte, freq, freqofs, maxdepth int32, timing HeurTiming, usessubscip bool, heur Heuristic) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("IncludeHeur"); err != nil {
 		return err
 	}
@@ -787,7 +744,6 @@ func (m Model) IncludeHeur(name, desc string, priority int32, dispchar byte, fre
 
 // TryIncludeSeparator includes a new separator in the model.
 func (m Model) TryIncludeSeparator(name, desc string, priority, freq int32, maxbounddist float64, usesubscip, delay bool, sep Separator) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("IncludeSeparator"); err != nil {
 		return err
 	}
@@ -807,7 +763,6 @@ func (m Model) IncludeSeparator(name, desc string, priority, freq int32, maxboun
 // any other bit is RetcodeInvalidData naming those bits. GetEventMask must
 // stay stable through EVENTINIT.
 func (m Model) TryIncludeEventhdlr(name, desc string, eventhdlr Eventhdlr) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("IncludeEventhdlr"); err != nil {
 		return err
 	}
@@ -828,7 +783,6 @@ func (m Model) IncludeEventhdlr(name, desc string, eventhdlr Eventhdlr) {
 
 // TryIncludePricer includes a new pricer in the model and activates it.
 func (m Model) TryIncludePricer(name, desc string, priority int32, delay bool, pricer Pricer) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("IncludePricer"); err != nil {
 		return err
 	}
@@ -849,7 +803,6 @@ func (m Model) IncludePricer(name, desc string, priority int32, delay bool, pric
 // ConshdlrSepa and ConshdlrProp; those callbacks are registered only when
 // present.
 func (m Model) TryIncludeConshdlr(name, desc string, enfopriority, checkpriority int32, conshdlr Conshdlr) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("IncludeConshdlr"); err != nil {
 		return err
 	}
@@ -877,7 +830,6 @@ func (m Model) IncludeConshdlr(name, desc string, enfopriority, checkpriority in
 // and presolTiming apply to the presolve hook and are ignored when prop does
 // not implement PropagatorPresol.
 func (m Model) TryIncludePropagator(name, desc string, priority, freq int32, delay bool, timing PropTiming, presolPriority, presolMaxRounds int32, presolTiming PresolTiming, prop Propagator) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("IncludePropagator"); err != nil {
 		return err
 	}
@@ -901,7 +853,6 @@ func (m Model) IncludePropagator(name, desc string, priority, freq int32, delay 
 // maxrounds is how many presolving rounds the presolver joins (-1 for no
 // limit). timing selects the presolving rounds.
 func (m Model) TryIncludePresolver(name, desc string, priority, maxrounds int32, timing PresolTiming, p Presolver) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("IncludePresolver"); err != nil {
 		return err
 	}
@@ -969,7 +920,6 @@ func (m Model) ScipPtr() *C.SCIP { return m.Inner() }
 
 // TryStatus returns the status of the optimization model.
 func (m Model) TryStatus() (Status, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("Status"); err != nil {
 		return StatusUnknown, err
 	}
@@ -986,7 +936,6 @@ func (m Model) Status() Status {
 
 // PrintVersion prints the version of SCIP used by the optimization model.
 func (m Model) PrintVersion() {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("PrintVersion"))
 	m.scip.printVersion()
 }
@@ -995,7 +944,6 @@ func (m Model) PrintVersion() {
 
 // TrySetDisplayVerbosity sets the display/verblevel parameter.
 func (m Model) TrySetDisplayVerbosity(level int32) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetDisplayVerbosity"); err != nil {
 		return m, err
 	}
@@ -1019,7 +967,6 @@ func (m Model) HideOutput() Model { return m.SetDisplayVerbosity(0) }
 
 // TrySetTimeLimit sets the time limit for the optimization model, in seconds.
 func (m Model) TrySetTimeLimit(timeLimit float64) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetTimeLimit"); err != nil {
 		return m, err
 	}
@@ -1035,7 +982,6 @@ func (m Model) SetTimeLimit(timeLimit float64) Model {
 
 // TrySetMemoryLimit sets the memory limit for the optimization model, in MB.
 func (m Model) TrySetMemoryLimit(memoryLimit float64) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetMemoryLimit"); err != nil {
 		return m, err
 	}
@@ -1051,7 +997,6 @@ func (m Model) SetMemoryLimit(memoryLimit float64) Model {
 
 // SetStrParam sets a SCIP string parameter.
 func (m Model) SetStrParam(param, value string) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetStrParam"); err != nil {
 		return m, err
 	}
@@ -1060,7 +1005,6 @@ func (m Model) SetStrParam(param, value string) (Model, error) {
 
 // SetBoolParam sets a SCIP boolean parameter.
 func (m Model) SetBoolParam(param string, value bool) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetBoolParam"); err != nil {
 		return m, err
 	}
@@ -1069,7 +1013,6 @@ func (m Model) SetBoolParam(param string, value bool) (Model, error) {
 
 // SetIntParam sets a SCIP integer parameter.
 func (m Model) SetIntParam(param string, value int32) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetIntParam"); err != nil {
 		return m, err
 	}
@@ -1078,7 +1021,6 @@ func (m Model) SetIntParam(param string, value int32) (Model, error) {
 
 // SetLongintParam sets a SCIP long integer parameter.
 func (m Model) SetLongintParam(param string, value int64) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetLongintParam"); err != nil {
 		return m, err
 	}
@@ -1087,7 +1029,6 @@ func (m Model) SetLongintParam(param string, value int64) (Model, error) {
 
 // SetRealParam sets a SCIP real parameter.
 func (m Model) SetRealParam(param string, value float64) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetRealParam"); err != nil {
 		return m, err
 	}
@@ -1097,7 +1038,6 @@ func (m Model) SetRealParam(param string, value float64) (Model, error) {
 // TrySetCharParam sets a SCIP char parameter. value is a single byte;
 // a character constant such as 'd' is accepted when it fits in a byte.
 func (m Model) TrySetCharParam(param string, value byte) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetCharParam"); err != nil {
 		return m, err
 	}
@@ -1113,7 +1053,6 @@ func (m Model) SetCharParam(param string, value byte) (Model, error) {
 
 // TryStrParam returns the value of a SCIP string parameter.
 func (m Model) TryStrParam(param string) (string, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("StrParam"); err != nil {
 		return "", err
 	}
@@ -1130,7 +1069,6 @@ func (m Model) StrParam(param string) string {
 
 // TryBoolParam returns the value of a SCIP boolean parameter.
 func (m Model) TryBoolParam(param string) (bool, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("BoolParam"); err != nil {
 		return false, err
 	}
@@ -1147,7 +1085,6 @@ func (m Model) BoolParam(param string) bool {
 
 // TryIntParam returns the value of a SCIP integer parameter.
 func (m Model) TryIntParam(param string) (int32, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("IntParam"); err != nil {
 		return 0, err
 	}
@@ -1164,7 +1101,6 @@ func (m Model) IntParam(param string) int32 {
 
 // TryLongintParam returns the value of a SCIP long integer parameter.
 func (m Model) TryLongintParam(param string) (int64, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("LongintParam"); err != nil {
 		return 0, err
 	}
@@ -1182,7 +1118,6 @@ func (m Model) LongintParam(param string) int64 {
 
 // TryRealParam returns the value of a SCIP real parameter.
 func (m Model) TryRealParam(param string) (float64, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("RealParam"); err != nil {
 		return 0, err
 	}
@@ -1199,7 +1134,6 @@ func (m Model) RealParam(param string) float64 {
 
 // TryCharParam returns the value of a SCIP char parameter.
 func (m Model) TryCharParam(param string) (byte, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("CharParam"); err != nil {
 		return 0, err
 	}
@@ -1216,7 +1150,6 @@ func (m Model) CharParam(param string) byte {
 
 // TrySetPresolving sets the presolving emphasis.
 func (m Model) TrySetPresolving(presolving ParamSetting) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetPresolving"); err != nil {
 		return m, err
 	}
@@ -1235,7 +1168,6 @@ func (m Model) SetPresolving(presolving ParamSetting) Model {
 
 // TrySetSeparating sets the separating emphasis.
 func (m Model) TrySetSeparating(separating ParamSetting) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetSeparating"); err != nil {
 		return m, err
 	}
@@ -1254,7 +1186,6 @@ func (m Model) SetSeparating(separating ParamSetting) Model {
 
 // TrySetHeuristics sets the heuristics emphasis.
 func (m Model) TrySetHeuristics(heuristics ParamSetting) (Model, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("SetHeuristics"); err != nil {
 		return m, err
 	}
@@ -1275,42 +1206,36 @@ func (m Model) SetHeuristics(heuristics ParamSetting) Model {
 
 // Eq checks equality using tolerance.
 func (m Model) Eq(a, b float64) bool {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("Eq"))
 	return C.SCIPisEQ(m.scip.raw, C.double(a), C.double(b)) != 0
 }
 
 // Lt checks if a is less than b using tolerance.
 func (m Model) Lt(a, b float64) bool {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("Lt"))
 	return C.SCIPisLT(m.scip.raw, C.double(a), C.double(b)) != 0
 }
 
 // Le checks if a is less than or equal to b using tolerance.
 func (m Model) Le(a, b float64) bool {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("Le"))
 	return C.SCIPisLE(m.scip.raw, C.double(a), C.double(b)) != 0
 }
 
 // Gt checks if a is greater than b using tolerance.
 func (m Model) Gt(a, b float64) bool {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("Gt"))
 	return C.SCIPisGT(m.scip.raw, C.double(a), C.double(b)) != 0
 }
 
 // Ge checks if a is greater than or equal to b using tolerance.
 func (m Model) Ge(a, b float64) bool {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("Ge"))
 	return C.SCIPisGE(m.scip.raw, C.double(a), C.double(b)) != 0
 }
 
 // Eps returns SCIP's epsilon value.
 func (m Model) Eps() float64 {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	must(m.guard("Eps"))
 	return float64(C.SCIPepsilon(m.scip.raw))
 }

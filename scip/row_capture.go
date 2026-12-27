@@ -6,7 +6,6 @@ package scip
 import "C"
 
 import (
-	"runtime"
 	"sync"
 	"sync/atomic"
 )
@@ -224,7 +223,6 @@ func discardStaleUserCaptures(raw *C.SCIP, curInc uint64) {
 // lifetime. The capture is also dropped by FreeTransform, Model.Free, or
 // the death of a sub-SCIP copy.
 func (r Row) TryCapture() error {
-	defer runtime.KeepAlive(r.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	m := Model{scip: r.scip}
 	if err := m.checkHandle("Row.Capture", "Row", r.raw != nil, r.scip, r.gen, false); err != nil {
 		return err

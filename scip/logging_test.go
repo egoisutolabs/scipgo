@@ -10,12 +10,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"syscall"
 	"testing"
-	"time"
 )
 
 // captureFd1 redirects file descriptor 1 — which C's stdout writes to, not
@@ -476,36 +474,22 @@ func TestFreeReleasesSink(t *testing.T) {
 // TestDroppedModelDoesNotLeakSink checks the ownership direction: the
 // registry holds sinks only weakly, and the model holds the strong
 // reference, so the tempting pattern — a callback capturing its own Model —
-// cannot root the model through an immortal global map and block its
-// finalizer from ever freeing SCIP.
+// cannot root the model through an immortal global map and keep the leak
+// reporter from running.
 func TestDroppedModelDoesNotLeakSink(t *testing.T) {
 	snapshot := collectLeaks(t)
 	install := func() {
 		model := NewModel().IncludeDefaultPlugins()
 		model.SetLogFunc(func(_ LogLevel, _ string) { _ = model }) // captures the model
-		// model dropped without Free: the finalizer must be able to run,
-		// SCIPfree fires the handler's free callback, and the registry
-		// entry disappears. The variable is cleared to drop it while the
-		// closure keeps a captured reference — leaving it live in the
-		// enclosing frame would root the model and test nothing.
+		// model dropped without Free: the leak reporter must still be able
+		// to run. The variable is cleared to drop it while the closure
+		// keeps a captured reference — leaving it live in the enclosing
+		// frame would root the model and test nothing.
 		model = Model{}
 	}
 	install()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		runtime.GC()
-		runtime.GC()
-		logSinks.mu.Lock()
-		n := len(logSinks.m)
-		logSinks.mu.Unlock()
-		if n == 0 {
-			msgs := leaksNaming(waitForLeak(t, snapshot), "logging_test.go")
-			if len(msgs) == 0 {
-				t.Fatal("dropped model produced no leak message naming logging_test.go")
-			}
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
+	msgs := leaksNaming(waitForLeak(t, snapshot), "logging_test.go")
+	if len(msgs) == 0 {
+		t.Fatal("dropped model produced no leak message naming logging_test.go")
 	}
-	t.Fatal("sink registry entry survived its dropped model")
 }

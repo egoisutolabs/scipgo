@@ -2,10 +2,8 @@ package scip
 
 import (
 	"errors"
-	"runtime"
 	"sync/atomic"
 	"testing"
-	"weak"
 )
 
 // expectErrorPanic runs f and asserts it panics with an *Error whose Retcode
@@ -325,39 +323,6 @@ func TestChildrenOnlyForFocusNodeAndSolvingGetters(t *testing.T) {
 	}
 }
 
-func TestModelsAreCollectable(t *testing.T) {
-	snapshot := collectLeaks(t)
-	collectable := func(name string, mk func() *Scip) {
-		t.Helper()
-		wp := weak.Make(mk())
-		for i := 0; i < 5 && wp.Value() != nil; i++ {
-			runtime.GC()
-		}
-		if wp.Value() != nil {
-			t.Fatalf("%s: a dropped model must be collectable; a registry is holding it", name)
-		}
-	}
-	collectable("plain", func() *Scip {
-		return NewModel().HideOutput().IncludeDefaultPlugins().CreateProb("t").scip
-	})
-	// a plugin that keeps callback handles sits in the plugin registry, which
-	// must not root the model through those handles
-	collectable("plugin keeps callback handles", func() *Scip {
-		m := mustRead(t, NewModel().HideOutput().IncludeDefaultPlugins(), testFile("simple.lp"))
-		h := &keepingHeur{}
-		m.Add(NewHeuristic(h).Name("keeper"))
-		m.Solve()
-		if h.model == nil {
-			t.Fatal("heuristic never ran")
-		}
-		return m.scip
-	})
-	msgs := leaksNaming(waitForLeak(t, snapshot), "stages_test.go")
-	if len(msgs) == 0 {
-		t.Fatal("dropped models produced no leak message naming stages_test.go")
-	}
-}
-
 func TestSubSCIPHandlesRejectedByParent(t *testing.T) {
 	parent := createTestModel(t)
 	defer parent.Free()
@@ -367,8 +332,8 @@ func TestSubSCIPHandlesRejectedByParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer forgetCopy(other.scip.raw)
-	worker := weakScip(other.scip.raw) // what a Copyable plugin's callback sees
-	if worker.owner.Value() != parent.scip {
+	worker := callbackScip(other.scip.raw) // what a Copyable plugin's callback sees
+	if worker.owner != parent.scip {
 		t.Fatal("a sub-SCIP wrapper must resolve to the parent instance")
 	}
 	v := worker.newVar(other.Vars()[0].raw)
@@ -384,7 +349,7 @@ func TestSubSCIPHandlesRejectedByParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectErrorPanic(t, "handle after the address is reused", RetcodeInvalidCall, func() { v.Name() })
-	if fresh := weakScip(other.scip.raw).newVar(other.Vars()[0].raw); fresh.Name() == "" {
+	if fresh := callbackScip(other.scip.raw).newVar(other.Vars()[0].raw); fresh.Name() == "" {
 		t.Fatal("a wrapper minted in the new incarnation is alive")
 	}
 }

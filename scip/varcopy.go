@@ -6,7 +6,6 @@ package scip
 import "C"
 
 import (
-	"runtime"
 	"sync"
 )
 
@@ -40,8 +39,6 @@ func forgetVarCopyNames(scip *C.SCIP) {
 // copyTo copies source into target with SCIPcopy, including plugins. Used by
 // tests that need a real transformed-problem copy with t_ variable names.
 func (s *Scip) copyTo(target *Scip) (bool, error) {
-	defer runtime.KeepAlive(s.root())      // pin the strong instance, not a weak wrapper, until the C call returns
-	defer runtime.KeepAlive(target.root()) // pin the target instance across SCIPcopy
 	suffix := cString("")
 	defer freeCString(suffix)
 	var valid C.uint
@@ -67,10 +64,6 @@ func (s *Scip) copyTo(target *Scip) (bool, error) {
 // handles from a later callback of the copy and keep them in the value
 // Copy returned.
 func (m Model) TryVarCopyOf(parent Variable) (Variable, bool, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
-	if parent.scip != nil {
-		defer runtime.KeepAlive(parent.scip.root()) // pin the parent instance across name and transform lookups
-	}
 	if err := m.query("VarCopyOf", stagesTransformed); err != nil {
 		return Variable{}, false, err
 	}
@@ -122,7 +115,6 @@ func (m Model) checkParentVar(op string, parent Variable) error {
 }
 
 func (m Model) ensureUniqueCopyVarNames(op string) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	raw := m.scip.raw
 	inc := copyIncarnation(raw)
 	nOrig := int(C.SCIPgetNOrigVars(m.scip.raw))
@@ -149,10 +141,6 @@ func (m Model) ensureUniqueCopyVarNames(op string) error {
 // findCopyOf looks up parent in m by name: transformed name first, then the
 // original name. LNS and concurrent copies keep the source transformed names.
 func (m Model) findCopyOf(parent Variable) (*C.SCIP_VAR, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
-	if parent.scip != nil {
-		defer runtime.KeepAlive(parent.scip.root())
-	}
 	transName, origName, err := parentCopyNames(parent)
 	if err != nil {
 		return nil, err
@@ -213,7 +201,6 @@ func repeatPrefix(name string, extra int) string {
 // parentCopyNames returns the transformed and original names of parent.
 // SCIP 10 names a transformed variable t_<original>.
 func parentCopyNames(parent Variable) (transName, origName string, err error) {
-	defer runtime.KeepAlive(parent.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	owner := parent.scip
 	name := owner.varName(parent.raw)
 	if C.SCIPvarIsTransformed(parent.raw) != 0 {

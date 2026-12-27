@@ -48,7 +48,7 @@ fmt.Println(solved.Status(), sol.ObjVal(), sol.Val(x), sol.Val(y))
 - **Fits a Go service.** Solves stop on a `context.Context`. SCIP's log
   routes into an `io.Writer`, a `*slog.Logger` or a callback. Memory is
   released with `Free`; a model collected without `Free` is reported as a
-  leak and then freed by a finalizer.
+  leak.
 - **Concurrent and exact solving.** SCIP's parallel portfolio through
   `SolveConcurrent`, and end-to-end rational arithmetic through
   `EnableExactSolving` with `*big.Rat` results.

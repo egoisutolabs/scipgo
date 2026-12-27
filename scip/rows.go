@@ -6,7 +6,6 @@ package scip
 import "C"
 
 import (
-	"runtime"
 	"sync"
 )
 
@@ -143,7 +142,6 @@ func ownRow(s *Scip, row *C.SCIP_ROW) uint64 {
 // ownership entry is restored so a later teardown can retry, and the error
 // is returned alongside released=false.
 func releaseOwnedRowErr(s *Scip, row *C.SCIP_ROW, afterAdd bool) (bool, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	rowOwners.Lock()
 	owner, ok := rowOwners.rows[row]
 	if !ok || owner.scip != s.raw {
@@ -289,7 +287,6 @@ func discardStaleRows(raw *C.SCIP, curInc uint64) {
 // error and never calls SCIPreleaseRow unbalanced. If that release dropped
 // the last capture, the Row is no longer usable.
 func (r Row) TryRelease() error {
-	defer runtime.KeepAlive(r.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	m := Model{scip: r.scip}
 	if err := m.checkHandle("Row.Release", "Row", r.raw != nil, r.scip, r.gen, false); err != nil {
 		return err

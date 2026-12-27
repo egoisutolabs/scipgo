@@ -8,7 +8,6 @@ import "C"
 import (
 	"fmt"
 	"math/big"
-	"runtime"
 	"unsafe"
 )
 
@@ -64,7 +63,6 @@ func (m Model) exactSolvingVersionError(major, minor, tech int) error {
 // and Model.ObjValExact report the rational values; the float64 accessors
 // return their projections.
 func (m Model) TryEnableExactSolving(enable bool) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("EnableExactSolving"); err != nil {
 		return err
 	}
@@ -112,7 +110,6 @@ func (m Model) ratExact(op string, cs *C.char, err error) (*big.Rat, error) {
 // call is rejected rather than crashing SCIP, which has no exact value to
 // report.
 func (s Solution) TryValExact(v Variable) (*big.Rat, error) {
-	defer runtime.KeepAlive(s.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	m := Model{scip: s.scip}
 	if err := m.checkHandle("Solution.ValExact", "Solution", s.raw != nil, s.scip, s.gen, s.orig); err != nil {
 		return nil, err
@@ -139,7 +136,6 @@ func (s Solution) ValExact(v Variable) *big.Rat {
 // TryObjValExact returns the objective value of the solution as an exact
 // rational; see TryValExact for when that exists.
 func (s Solution) TryObjValExact() (*big.Rat, error) {
-	defer runtime.KeepAlive(s.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	m := Model{scip: s.scip}
 	if err := m.checkHandle("Solution.ObjValExact", "Solution", s.raw != nil, s.scip, s.gen, s.orig); err != nil {
 		return nil, err

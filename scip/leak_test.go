@@ -12,7 +12,7 @@ import (
 )
 
 // suiteLeakFunc swallows leak reports from tests that drop a model without
-// Free. Collectability tests install their own collector and restore this
+// Free. Leak-reporter tests install their own collector and restore this
 // hook so the rest of the suite prints no leak lines.
 func suiteLeakFunc(string) {}
 
@@ -111,16 +111,15 @@ func TestFreedModelDoesNotReportLeak(t *testing.T) {
 	}
 }
 
-func TestWeakWrapperDoesNotReportLeak(t *testing.T) {
+func TestCallbackWrapperDoesNotReportLeak(t *testing.T) {
 	snapshot := collectLeaks(t)
 	drop := func() {
 		model := NewModel().HideOutput()
-		w := weakScip(model.scip.raw)
-		if w == nil || !w.weak {
-			t.Fatal("expected a weak wrapper")
+		w := callbackScip(model.scip.raw)
+		if w == nil || !w.callback() {
+			t.Fatal("expected a callback wrapper")
 		}
 		model.Free()
-		runtime.KeepAlive(w)
 	}
 	drop()
 	deadline := time.Now().Add(200 * time.Millisecond)
@@ -130,7 +129,7 @@ func TestWeakWrapperDoesNotReportLeak(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if msgs := leaksNaming(snapshot(), "leak_test.go"); len(msgs) != 0 {
-		t.Fatalf("weak wrapper or freed model reported a leak: %q", msgs)
+		t.Fatalf("callback wrapper or freed model reported a leak: %q", msgs)
 	}
 }
 

@@ -50,9 +50,9 @@
 //
 // A Model and every handle derived from it belong to one goroutine. SCIP
 // instances are released by Model.Free. A model collected without Free is
-// reported as a leak through SetLeakFunc (one line on stderr by default)
-// and then freed by a finalizer. Concurrent solves are serialised
-// across goroutines because SCIP's thread pool is a process-wide global.
+// reported as a leak through SetLeakFunc (one line on stderr by default).
+// Concurrent solves are serialised across goroutines because SCIP's thread
+// pool is a process-wide global.
 //
 // # Stopping a solve
 //

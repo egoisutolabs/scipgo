@@ -53,11 +53,6 @@ liveness and ownership first (`mustLive`, `checkHandle`). The stage sets
 come from a table derived from SCIP's sources, and
 `stages_table_test.go` checks the table against the getters it guards.
 
-**Pin the instance across every C call.** Each method that calls into C
-defers `runtime.KeepAlive` on the strong instance so that the garbage
-collector cannot finalize it mid-call. `keepalive_test.go` scans the
-package and fails when a C call lacks the pin.
-
 **Handles go through their constructors.** `Variable`, `Constraint`,
 `Solution`, `Node`, `Row`, `Col` and the plugin wrappers are created only
 by the constructors in the package that record the owner and generation;
@@ -85,8 +80,7 @@ For a new `Model` method:
 1. Add the internal call on `*Scip` in `scipptr.go` or the file for its
    area, returning `error`.
 2. Add `TryX` on `Model` with the guard, the stage check if it is a query,
-   the `KeepAlive` pin and the `wrap` into `*Error`; then `X` as the
-   panicking form.
+   and the `wrap` into `*Error`; then `X` as the panicking form.
 3. Add a test in the matching `_test.go` file. Cover the happy path, the
    freed-model case and the wrong-stage case.
 4. Document it: a doc comment on both forms, and a line in the relevant

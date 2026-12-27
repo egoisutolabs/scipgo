@@ -72,7 +72,7 @@ are.
 
 A callback that captures its model keeps that model reachable, so release
 the model with `Free`. A model collected without `Free` is reported as a
-leak and then freed by the finalizer.
+leak.
 
 ## Error messages
 

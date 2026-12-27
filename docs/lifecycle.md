@@ -88,20 +88,19 @@ pointer, including after teardown has purged the row's release record.
 ## Releasing memory
 
 A SCIP instance holds memory on the C heap that the Go garbage collector
-cannot see. `Model.Free` is the expected way to release it. Every handle
-sharing the instance is invalid afterwards. Freeing twice is a no-op.
+cannot see. `Model.Free` is required to release it. Every handle sharing
+the instance is invalid afterwards. Freeing twice is a no-op.
 
-If a `Model` is collected without `Free`, a finalizer still frees the
-instance, and reports the leak: by default it writes one line to stderr
-naming the file and line where the model was created. `SetLeakFunc`
+If a `Model` is collected without `Free`, a finalizer reports the leak
+and leaves the SCIP instance allocated: by default it writes one line to
+stderr naming the file and line where the model was created. `SetLeakFunc`
 replaces that hook; passing `nil` restores stderr. The hook runs on the
 finalizer goroutine and must not call into SCIP. A panicking hook makes a
 test suite fail loudly on leaks.
 
-The finalizer is a safety net, not a strategy. The garbage collector does
-not know how large a SCIP instance is and will not hurry, and a plugin,
-log callback or closure that holds a `Variable`, `Constraint` or `Model`
-of the instance keeps it reachable forever. In a long-running service,
+The finalizer is a leak reporter, not a release path. A plugin, log
+callback or closure that holds a `Variable`, `Constraint` or `Model` of
+the instance keeps it reachable until `Free`. In a long-running service,
 `defer model.Free()` after creating a model.
 
 `FreeTransform` releases the transformed problem and the solving data
