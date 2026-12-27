@@ -103,6 +103,33 @@ granularity can check its own context between callbacks.
 A stopped solve leaves the model usable. Read the incumbent, call
 `FreeTransform` and solve again with different settings if you want.
 
+By default the binding turns SCIP's `misc/catchctrlc` parameter off for
+every instance it creates. SCIP therefore does not install its own SIGINT
+handler while a solve runs, and a host that listens with `signal.Notify`
+or `signal.NotifyContext` receives Ctrl-C. The solve itself carries on
+until a limit, `Interrupt`, or a done context stops it. Sub-SCIPs SCIP
+creates for LNS heuristics, and the workers of `SolveConcurrent`, already
+leave Ctrl-C to the host.
+
+To stop a solve on Ctrl-C and keep the incumbent, cancel a context:
+
+```go
+ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+defer stop()
+
+solved, err := model.SolveContext(ctx)
+if errors.Is(err, context.Canceled) {
+	// status is StatusUserInterrupt; the incumbent, if any, is still there
+	if sol, ok := solved.BestSol(); ok {
+		report(sol)
+	}
+}
+```
+
+`SetBoolParam("misc/catchctrlc", true)` restores SCIP's own handler: the
+first Ctrl-C then ends the solve with `StatusUserInterrupt`, further
+presses force termination, and the host does not receive the signal.
+
 ## Statistics
 
 | Method | Returns |
