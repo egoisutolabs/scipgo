@@ -30,7 +30,8 @@ type Scip struct {
 	owner   *Scip
 	copyInc uint64
 	// cbSelf is the callback wrapper for this instance; cbCopies caches
-	// wrappers for sub-SCIP copies keyed by the copy's raw pointer. Both
+	// wrappers for live sub-SCIP copies keyed by the copy's raw pointer.
+	// copyDies drops a copy's entry when that copy is destroyed. Both
 	// live on the strong owner so plugin callbacks reuse one wrapper
 	// without the plugin registry rooting the model.
 	cbSelf   *Scip

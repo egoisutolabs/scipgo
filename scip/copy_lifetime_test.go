@@ -109,6 +109,50 @@ func TestSameRootCopyRenewsStaleNativeIdentity(t *testing.T) {
 	expectErrorPanic(t, "escaped row after copy teardown", RetcodeInvalidCall, func() { row.Inner() })
 }
 
+func TestCopyDiesEvictsCachedCallbackWrapper(t *testing.T) {
+	source := testModel(t).HideOutput().IncludeDefaultPlugins()
+	child := testModel(t).HideOutput()
+	if _, err := source.scip.copyPluginsTo(child.scip); err != nil {
+		t.Fatal(err)
+	}
+	childRaw := child.scip.raw
+	w := callbackScip(childRaw)
+	if w == nil || w.owner != source.scip {
+		t.Fatal("expected a copy wrapper owned by the source")
+	}
+	source.scip.mu.Lock()
+	_, cached := source.scip.cbCopies[childRaw]
+	source.scip.mu.Unlock()
+	if !cached {
+		t.Fatal("copy wrapper was not cached")
+	}
+
+	child.Free()
+
+	source.scip.mu.Lock()
+	_, still := source.scip.cbCopies[childRaw]
+	n := len(source.scip.cbCopies)
+	source.scip.mu.Unlock()
+	if still || n != 0 {
+		t.Fatalf("destroyed copy still cached: present=%v entries=%d", still, n)
+	}
+
+	// A later copy is cached independently, and freeing it empties the map
+	// again so repeated LNS copies do not accumulate historical addresses.
+	next := testModel(t).HideOutput()
+	if _, err := source.scip.copyPluginsTo(next.scip); err != nil {
+		t.Fatal(err)
+	}
+	_ = callbackScip(next.scip.raw)
+	next.Free()
+	source.scip.mu.Lock()
+	n = len(source.scip.cbCopies)
+	source.scip.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("cbCopies after second copy teardown = %d, want 0", n)
+	}
+}
+
 func TestNativeCopyMarkerIsNotCopied(t *testing.T) {
 	source := testModel(t).HideOutput().IncludeDefaultPlugins()
 	defer source.Free()

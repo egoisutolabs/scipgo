@@ -241,6 +241,10 @@ func copyDies(scip *C.SCIP) {
 	// copy's own rows carry that number, and after the drop it reads 0 and
 	// would be mistaken for the main instance's.
 	curInc := copyIncarnation(scip)
+	// Drop the cached callback wrapper while the copy is still registered.
+	// Later plugin free callbacks see the copy as already forgotten, so
+	// this is the only teardown that can still find the owner.
+	dropCopyWrapper(scip)
 	forgetCopy(scip)
 	// The copy is being destroyed: nothing can retry a refused release
 	// through it. Whatever the release restored for retrying would be
@@ -493,6 +497,23 @@ func (owner *Scip) callbackWrapper(raw *C.SCIP) *Scip {
 	w := &Scip{raw: raw, owner: owner, copyInc: inc}
 	owner.cbCopies[raw] = w
 	return w
+}
+
+// dropCopyWrapper removes the cached callback wrapper for a dying sub-SCIP
+// copy so the owner's cache tracks live copies rather than every historical
+// copy address. The main instance is not a copy and is left alone.
+func dropCopyWrapper(scip *C.SCIP) {
+	root := rootScip(scip)
+	if root == scip {
+		return
+	}
+	owner := instanceOf(root)
+	if owner == nil {
+		return
+	}
+	owner.mu.Lock()
+	delete(owner.cbCopies, scip)
+	owner.mu.Unlock()
 }
 
 // ---------------------------------------------------------------- branchrule
