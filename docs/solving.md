@@ -242,6 +242,37 @@ if sol, ok := solved.BestSol(); ok {
 }
 ```
 
+A problem can also be built in Go. Exact mode needs rational bounds,
+objective coefficients, row coefficients and sides, so use `AddVarExact`
+and `AddConsExact` rather than the float methods. A `nil` lower bound or
+left-hand side means minus infinity; a `nil` upper bound or right-hand
+side means plus infinity:
+
+```go
+model := scip.NewModel().
+	EnableExactSolving().
+	IncludeDefaultPlugins().
+	CreateProb("thirds")
+defer model.Free()
+x := model.AddVarExact(nil, nil, big.NewRat(1, 1), "x", scip.VarTypeContinuous)
+model.AddConsExact(
+	[]scip.Variable{x},
+	[]*big.Rat{big.NewRat(1, 1)},
+	big.NewRat(1, 3), // a bound float64 cannot hold
+	nil,              // no upper side
+	"third",
+)
+solved := model.Solve()
+
+if sol, ok := solved.BestSol(); ok {
+	fmt.Println(sol.ObjValExact()) // 1/3
+}
+```
+
+`AddVar` and `AddCons` keep taking `float64` and fail in exact mode with
+an error that names the exact methods. Converting a double silently would
+turn a value such as `0.1` into a different rational.
+
 `ValExact` and `ObjValExact` return `*big.Rat`. Convert to whatever decimal
 representation you need; the float accessors keep working and return the
 rational values' nearest `float64`. On a model that did not solve exactly

@@ -142,6 +142,10 @@ func (m Model) TryAddVar(lb, ub, obj float64, name string, varType VarType) (Var
 	if err := m.guard("AddVar"); err != nil {
 		return Variable{}, err
 	}
+	if err := m.rejectFloatInExactMode("AddVar",
+		"exact solving is enabled; use TryAddVarExact or AddVarExact"); err != nil {
+		return Variable{}, err
+	}
 	if !validVarType(varType) {
 		return Variable{}, m.invalid("AddVar", RetcodeInvalidData, "unknown VarType")
 	}
@@ -201,6 +205,10 @@ func (m Model) cons(op, name string, raw *C.SCIP_CONS, err error) (Constraint, e
 func (m Model) TryAddCons(vars []Variable, coefs []float64, lhs, rhs float64, name string) (Constraint, error) {
 	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("AddCons"); err != nil {
+		return Constraint{}, err
+	}
+	if err := m.rejectFloatInExactMode("AddCons",
+		"exact solving is enabled; use TryAddConsExact or AddConsExact"); err != nil {
 		return Constraint{}, err
 	}
 	if err := m.checkVars("AddCons", vars...); err != nil {

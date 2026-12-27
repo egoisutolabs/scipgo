@@ -520,6 +520,143 @@ SCIP_RETCODE scipgo_solOrigObjExact(SCIP* scip, SCIP_SOL* sol, char** str)
     return rc;
 }
 
+/* Buffer rationals must be freed in reverse order of creation. */
+static void scipgo_freeBufRat(SCIP* scip, SCIP_RATIONAL** rat)
+{
+    if( rat != NULL && *rat != NULL )
+        SCIPrationalFreeBuffer(SCIPbuffer(scip), rat);
+}
+
+/* Fills rat from a decimal/fraction string, or from infinity when str is NULL
+   and inf is nonzero: inf < 0 is -inf, inf > 0 is +inf. */
+static SCIP_RETCODE scipgo_fillRational(SCIP_RATIONAL* rat, const char* str, int inf)
+{
+    if( str == NULL )
+    {
+        if( inf < 0 )
+        {
+            SCIPrationalSetNegInfinity(rat);
+            return SCIP_OKAY;
+        }
+        if( inf > 0 )
+        {
+            SCIPrationalSetInfinity(rat);
+            return SCIP_OKAY;
+        }
+        return SCIP_INVALIDDATA;
+    }
+    if( !SCIPrationalIsString(str) )
+        return SCIP_INVALIDDATA;
+    SCIPrationalSetString(rat, str);
+    return SCIP_OKAY;
+}
+
+static SCIP_Real scipgo_rationalReal(SCIP* scip, SCIP_RATIONAL* rat)
+{
+    SCIP_Real r;
+
+    if( SCIPrationalIsNegInfinity(rat) )
+        return -SCIPinfinity(scip);
+    if( SCIPrationalIsInfinity(rat) )
+        return SCIPinfinity(scip);
+    r = SCIPrationalGetReal(rat);
+    if( r >= SCIPinfinity(scip) )
+        return SCIPinfinity(scip);
+    if( r <= -SCIPinfinity(scip) )
+        return -SCIPinfinity(scip);
+    return r;
+}
+
+SCIP_RETCODE scipgo_createVarExact(SCIP* scip, SCIP_VAR** var, const char* name,
+    const char* lb, const char* ub, const char* obj, SCIP_VARTYPE vartype)
+{
+    SCIP_RATIONAL* ratlb = NULL;
+    SCIP_RATIONAL* ratub = NULL;
+    SCIP_RATIONAL* ratobj = NULL;
+    SCIP_RETCODE retcode = SCIP_OKAY;
+
+    *var = NULL;
+    if( obj == NULL )
+        return SCIP_INVALIDDATA;
+
+    SCIP_CALL_TERMINATE( retcode, SCIPrationalCreateBuffer(SCIPbuffer(scip), &ratlb), TERMINATE );
+    SCIP_CALL_TERMINATE( retcode, scipgo_fillRational(ratlb, lb, -1), TERMINATE );
+    SCIP_CALL_TERMINATE( retcode, SCIPrationalCreateBuffer(SCIPbuffer(scip), &ratub), TERMINATE );
+    SCIP_CALL_TERMINATE( retcode, scipgo_fillRational(ratub, ub, 1), TERMINATE );
+    SCIP_CALL_TERMINATE( retcode, SCIPrationalCreateBuffer(SCIPbuffer(scip), &ratobj), TERMINATE );
+    SCIP_CALL_TERMINATE( retcode, scipgo_fillRational(ratobj, obj, 0), TERMINATE );
+
+    SCIP_CALL_TERMINATE( retcode, SCIPcreateVarBasic(scip, var, name,
+        scipgo_rationalReal(scip, ratlb), scipgo_rationalReal(scip, ratub),
+        scipgo_rationalReal(scip, ratobj), vartype), TERMINATE );
+    SCIP_CALL_TERMINATE( retcode, SCIPaddVarExactData(scip, *var, ratlb, ratub, ratobj), TERMINATE );
+
+TERMINATE:
+    scipgo_freeBufRat(scip, &ratobj);
+    scipgo_freeBufRat(scip, &ratub);
+    scipgo_freeBufRat(scip, &ratlb);
+    if( retcode != SCIP_OKAY && *var != NULL )
+        (void)SCIPreleaseVar(scip, var);
+    return retcode;
+}
+
+SCIP_RETCODE scipgo_createConsExactLinear(SCIP* scip, SCIP_CONS** cons, const char* name,
+    int nvars, SCIP_VAR** vars, const char** coefs, const char* lhs, const char* rhs)
+{
+    SCIP_RATIONAL* ratlhs = NULL;
+    SCIP_RATIONAL* ratrhs = NULL;
+    SCIP_RATIONAL** vals = NULL;
+    SCIP_RETCODE retcode = SCIP_OKAY;
+    int i;
+    int ncreated = 0;
+
+    *cons = NULL;
+    if( nvars < 0 )
+        return SCIP_INVALIDDATA;
+    if( nvars > 0 && (vars == NULL || coefs == NULL) )
+        return SCIP_INVALIDDATA;
+
+    SCIP_CALL_TERMINATE( retcode, SCIPrationalCreateBuffer(SCIPbuffer(scip), &ratlhs), TERMINATE );
+    SCIP_CALL_TERMINATE( retcode, scipgo_fillRational(ratlhs, lhs, -1), TERMINATE );
+    SCIP_CALL_TERMINATE( retcode, SCIPrationalCreateBuffer(SCIPbuffer(scip), &ratrhs), TERMINATE );
+    SCIP_CALL_TERMINATE( retcode, scipgo_fillRational(ratrhs, rhs, 1), TERMINATE );
+
+    if( nvars > 0 )
+    {
+        vals = (SCIP_RATIONAL**)malloc((size_t)nvars * sizeof(*vals));
+        if( vals == NULL )
+        {
+            retcode = SCIP_NOMEMORY;
+            goto TERMINATE;
+        }
+        for( i = 0; i < nvars; ++i )
+            vals[i] = NULL;
+        for( i = 0; i < nvars; ++i )
+        {
+            if( coefs[i] == NULL )
+            {
+                retcode = SCIP_INVALIDDATA;
+                goto TERMINATE;
+            }
+            SCIP_CALL_TERMINATE( retcode, SCIPrationalCreateBuffer(SCIPbuffer(scip), &vals[i]), TERMINATE );
+            ncreated++;
+            SCIP_CALL_TERMINATE( retcode, scipgo_fillRational(vals[i], coefs[i], 0), TERMINATE );
+        }
+    }
+
+    SCIP_CALL_TERMINATE( retcode, SCIPcreateConsBasicExactLinear(scip, cons, name, nvars, vars, vals, ratlhs, ratrhs), TERMINATE );
+
+TERMINATE:
+    for( i = ncreated - 1; i >= 0; --i )
+        scipgo_freeBufRat(scip, &vals[i]);
+    free(vals);
+    scipgo_freeBufRat(scip, &ratrhs);
+    scipgo_freeBufRat(scip, &ratlhs);
+    if( retcode != SCIP_OKAY && *cons != NULL )
+        (void)SCIPreleaseCons(scip, cons);
+    return retcode;
+}
+
 int scipgo_threadSafe(void)
 {
 #ifdef SCIP_THREADSAFE
