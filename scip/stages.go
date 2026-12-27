@@ -21,7 +21,7 @@ func (s stageSet) has(st Stage) bool { return s&(1<<uint(st)) != 0 }
 
 var (
 	// stagesOrig: scip_prob.c SCIPgetNOrigVars/SCIPgetOrigVars/SCIPgetNOrigConss/
-	// SCIPfindCons, scip_sol.c SCIPgetSolVal, scip_solvingstats.c SCIPgetNNodes.
+	// SCIPfindCons/SCIPfindVar, scip_sol.c SCIPgetSolVal, scip_solvingstats.c SCIPgetNNodes.
 	// The objective getter used by Solution.ObjVal permits this set for
 	// original solutions and drops PROBLEM for transformed ones, which cannot
 	// exist in PROBLEM anyway.
@@ -35,6 +35,11 @@ var (
 
 	// stagesTransformed: scip_probing.c SCIPinProbing, scip_solvingstats.c
 	// SCIPgetPrimalbound/SCIPgetDualbound (everything from TRANSFORMED to EXITSOLVE).
+	// VarCopyOf uses the same set: the copy must already have a problem, and
+	// the lookup returns the transformed counterpart. SCIPfindVar itself
+	// permits PROBLEM through FREETRANS; SCIPgetTransformedVar permits
+	// TRANSFORMING through FREETRANS; the duplicate-name scan uses
+	// SCIPgetNVars/SCIPgetVars and SCIPgetNOrigVars/SCIPgetOrigVars.
 	stagesTransformed = stages(StageTransformed, StageInitPresolve, StagePresolving, StageExitPresolve, StagePresolved,
 		StageInitSolve, StageSolving, StageSolved, StageExitSolve)
 
@@ -88,6 +93,11 @@ var (
 	// stagesCatchEvent: scip_event.c SCIPcatchVarEvent/SCIPdropVarEvent/
 	// SCIPcatchRowEvent/SCIPdropRowEvent (TRANSFORMING through FREETRANS).
 	stagesCatchEvent = stages(StageTransforming, StageTransformed, StageInitPresolve, StagePresolving, StageExitPresolve,
+		StagePresolved, StageInitSolve, StageSolving, StageSolved, StageExitSolve, StageFreeTrans)
+
+	// stagesGetTransformedVar: scip_var.c SCIPgetTransformedVar (TRANSFORMING
+	// through FREETRANS).
+	stagesGetTransformedVar = stages(StageTransforming, StageTransformed, StageInitPresolve, StagePresolving, StageExitPresolve,
 		StagePresolved, StageInitSolve, StageSolving, StageSolved, StageExitSolve, StageFreeTrans)
 )
 

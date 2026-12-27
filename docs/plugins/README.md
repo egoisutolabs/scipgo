@@ -148,9 +148,21 @@ only for a plugin that holds neither mutable state nor handles: a copy
 runs against a different SCIP instance, and a `Variable`, `Constraint` or
 `Model` of the parent passed to that instance is rejected with
 `RetcodeInvalidData`, which surfaces as a `*scip.CallbackPanic`. A plugin
-that holds handles must resolve them again from the `Model` its callbacks
-receive, for example by matching `model.Vars()` on names once per copy,
-and keep the result in the fresh value `Copy` returns. A plugin with
+that holds variable handles resolves them with `Model.VarCopyOf` or
+`TryVarCopyOf` on the `Model` its callbacks receive, from the Transformed
+stage onward, and keeps the result in the fresh value `Copy` returns.
+`Copy` itself runs before the copy has variables, so the lookup belongs
+in a later callback. The lookup is by name: SCIP copies a variable under
+the source name, and LNS and concurrent copies are made from the parent's
+transformed variables (`t_<name>` in SCIP 10). `VarCopyOf` tries that
+transformed name first and falls back to the original name. A nested
+copy of a transformed sub-SCIP adds another `t_` prefix, and the lookup
+walks that chain; a handle from the root or from an ancestor copy is
+accepted. It returns `false` when the copy has no counterpart (presolve
+removed the variable, or it was relaxation-only). Variable names in the
+copy must be unique; a duplicate is reported as an error rather than
+silently matching the wrong variable. Adding a variable after a lookup
+rescans the names. Constraint handles are not mapped. A plugin with
 mutable state needs a fresh value too, since a copy inside a concurrent
 worker runs on that worker's thread at the same time as the other copies
 and the original.

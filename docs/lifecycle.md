@@ -135,7 +135,9 @@ heuristics and for concurrent workers, share their origin's datastore (see
 locking that sharing requires under `SolveConcurrent`) but are otherwise
 distinct instances. A handle from the parent must not be passed to a
 sub-SCIP's model and vice versa; both directions are rejected with
-`RetcodeInvalidData`.
+`RetcodeInvalidData`. A `Copyable` plugin maps a parent variable onto
+the copy with `Model.VarCopyOf`; see
+[Plugins](plugins/README.md#copies-and-sub-scips).
 
 The binding identifies each copied native instance with an internal,
 non-copied event-handler marker (`scipgo_copy_identity_` is a reserved name
