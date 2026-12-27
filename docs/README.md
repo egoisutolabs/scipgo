@@ -8,7 +8,7 @@ pieces fit together.
 ## Start here
 
 1. [Installation](installation.md): SCIP on macOS and Linux, custom
-   locations, Docker, troubleshooting the build.
+   locations, the repository Docker image, troubleshooting the build.
 2. [Getting started](getting-started.md): a first model, the two API
    styles, reading a file, controlling the solve.
 

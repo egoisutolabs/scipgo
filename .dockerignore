@@ -1,0 +1,18 @@
+# VCS and CI metadata are not needed to build or test.
+.git
+.github
+.gitignore
+
+# Local SCIP packages and Go build output.
+*.deb
+*.exe
+*.test
+*.out
+examples/*/*
+!examples/*/main.go
+
+# Editor and OS clutter.
+.idea
+.vscode
+*.swp
+.DS_Store
