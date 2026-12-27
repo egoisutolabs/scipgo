@@ -4,7 +4,7 @@ import "testing"
 
 // scipStageTable records, for every SCIP function a stage set in stages.go
 // cites, the stages that function's SCIPcheckStage call permits, taken from
-// the SCIP 10.0.3 sources (scip_*.c). It is the reference the sets are
+// the SCIP 10.1.1 sources (scip_*.c). It is the reference the sets are
 // checked against; regenerate it from the sources when SCIP is upgraded,
 // not from the header @pre lists, which disagree with the implementation in
 // several places.

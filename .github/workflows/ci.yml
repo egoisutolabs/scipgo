@@ -6,7 +6,7 @@ on:
   pull_request:
 
 env:
-  SCIP_VERSION: 10.0.2
+  SCIP_VERSION: 10.1.1
 
 jobs:
   linux:

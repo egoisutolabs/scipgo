@@ -92,7 +92,10 @@ func (p redcostPricer) GenerateColumns(model Model, _ PricerPlugin, farkas bool)
 
 func TestVarRedcost(t *testing.T) {
 	model := testMinimalModel(t)
-	model, err := model.SetLongintParam("limits/nodes", 3)
+	// Stop after the root. SCIP 10.1.1 can leave the current node LP
+	// infeasible after a deeper node limit, and reduced costs are defined
+	// only while that LP is optimal.
+	model, err := model.SetLongintParam("limits/nodes", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,6 +120,9 @@ func TestVarRedcost(t *testing.T) {
 	// Solved when the problem is solved), so reduced costs are still defined.
 	if model.Stage() != StageSolving {
 		t.Fatalf("stage after node-limited solve: %v", model.Stage())
+	}
+	if model.LpStatus() != LPStatusOptimal {
+		t.Fatalf("lp status after node-limited solve: %v", model.LpStatus())
 	}
 	if _, ok := x.Redcost(); !ok {
 		t.Fatal("expected redcost after solving")
