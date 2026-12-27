@@ -89,7 +89,8 @@ for exactly as long as SCIP uses it, and no longer. A row you create and
 do not add is released at `FreeTransform` or when the model is freed, or
 immediately with `Row.Release`. Rows reached through queries
 (`Constraint.Row`, `Col.Rows`) are not the binding's and cannot be
-released. See [Tree and LP](../tree-and-lp.md#rows) for the full rules.
+released unless they were first held with `Row.Capture`. See
+[Tree and LP](../tree-and-lp.md#rows) for the full rules.
 
 ## Example
 
@@ -103,10 +104,11 @@ gap at the root.
 
 - Only violated cuts help. Check the LP value of the cut before adding it;
   `CurrentVal` gives the variable values.
-- Do not keep a `Row` handle across callbacks. SCIP releases a cut once
+- An uncaptured `Row` handle is callback-scoped. SCIP releases a cut once
   it leaves the LP and the cut pool, and the binding cannot tell when that
-  happened. Keep the cut's definition in your own data instead and rebuild
-  the row when it is violated again.
+  happened. Call `Row.Capture` if the handle must live across callbacks,
+  and `Release` when you are done; otherwise keep the cut's definition in
+  your own data and rebuild the row when it is violated again.
 - Within the callback that created it, `Row.Dual`, `Row.BasisStatus` and
   `Row.ActiveLPCount` on rows returned by `Constraint.Row` or `Col.Rows`
   tell how useful existing rows have been.

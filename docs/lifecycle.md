@@ -56,8 +56,10 @@ A handle is valid until the thing it points to is released:
 | Original `Variable`, `Constraint`, `Solution` | The problem is replaced (`CreateProb`, `ReadProb`) or the model is freed |
 | Transformed `Variable`, global transformed `Constraint` | `FreeTransform` |
 | `Constraint` from `AddConsLocal` or `AddConsNode` | Its node's subtree is deleted, which the binding does not detect; use it within the callback |
-| Binding-created `Row` | `Row.Release` if never added; otherwise while SCIP retains it, up to `FreeTransform` or instance destruction. Releasing the binding's capture after an add does not invalidate a row SCIP retained |
-| Query-derived `Row`, `Col`, `Node` | `FreeTransform` or instance destruction; SCIP may release a row or free a node earlier, which the binding does not detect, so keep handles within their valid callback/LP scope |
+| Binding-created `Row` | `Row.Release` if never added; otherwise while SCIP retains it, up to `FreeTransform` or instance destruction. Releasing the binding's capture after an add does not invalidate a row SCIP retained. `Row.Capture` keeps it alive until the matching `Release` |
+| Query-derived `Row` | Callback or LP scope, unless `Row.Capture` holds it until `Release`, `FreeTransform` or instance destruction |
+| `Col` | `FreeTransform` or instance destruction; keep the handle within the callback or LP scope that obtained it |
+| `Node` | Until SCIP deletes the node (`NODEDELETE`); a later method call reports `RetcodeInvalidCall` |
 | Plugin wrappers (`HeuristicPlugin` and friends) | The model is freed |
 
 `AddCut`, `Prober.AddRow` and `Diver.AddRow` release the binding's capture
@@ -69,13 +71,13 @@ retained at all, so a successful `AddCut` alone does not guarantee that its
 row remains usable. See [row ownership](tree-and-lp.md#rows).
 
 Using a handle after `Free`, `FreeTransform`, `CreateProb` or `ReadProb`
-produces a `*scip.Error`; see [Errors](errors.md#liveness). The binding
-does not detect the earlier releases in the table, when SCIP frees a
-processed node, a row that left the LP, or a node-local constraint; a
-handle used after one of those passes a dangling pointer into C. Keep
-those three kinds within the callback that obtained them (see
-[Plugins](plugins/README.md#inside-a-callback)). Issue #20 tracks closing
-that gap.
+produces a `*scip.Error`; see [Errors](errors.md#liveness). A `Node` kept
+after SCIP deletes it also reports an error. An uncaptured `Row` that
+left the LP, and a node-local constraint, are still undetectable after
+SCIP frees them: keep those handles within the callback that obtained
+them, or call `Row.Capture` when a row must outlive that callback (see
+[Tree and LP](tree-and-lp.md#rows) and
+[Plugins](plugins/README.md#inside-a-callback)).
 
 `Inner` on any handle returns the raw C pointer for use with SCIP calls
 the binding does not wrap. It is subject to the same liveness rules and
@@ -135,7 +137,9 @@ heuristics and for concurrent workers, share their origin's datastore (see
 locking that sharing requires under `SolveConcurrent`) but are otherwise
 distinct instances. A handle from the parent must not be passed to a
 sub-SCIP's model and vice versa; both directions are rejected with
-`RetcodeInvalidData`.
+`RetcodeInvalidData`. A `Copyable` plugin maps a parent variable onto
+the copy with `Model.VarCopyOf`; see
+[Plugins](plugins/README.md#copies-and-sub-scips).
 
 The binding identifies each copied native instance with an internal,
 non-copied event-handler marker (`scipgo_copy_identity_` is a reserved name

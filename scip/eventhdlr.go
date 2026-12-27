@@ -284,7 +284,7 @@ func (e Event) Var() (Variable, bool) {
 
 // Row returns the associated row for a row event, if any. The handle is
 // callback-scoped, like other query rows: SCIP may free the row once it
-// leaves the LP and the cut pool.
+// leaves the LP and the cut pool. Call Row.Capture to keep it longer.
 func (e Event) Row() (Row, bool) {
 	if e.EventType().Matches(EventMaskRowEvent) {
 		rowPtr := C.SCIPeventGetRow(e.raw)

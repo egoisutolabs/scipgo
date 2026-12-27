@@ -8,6 +8,13 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `Model.TryVarCopyOf` and `Model.VarCopyOf` map a parent `Variable` to
+  its counterpart in a sub-SCIP copy, for `Copyable` plugins. The lookup
+  is by name from `StageTransformed` onward, tries the transformed name
+  first, and reports a missing counterpart as `false`. Duplicate variable
+  names in the copy are rejected. Nested transformed copies are resolved
+  through the extra `t_` prefixes, and adding a variable invalidates the
+  duplicate-name cache.
 - Per-variable and per-row event catches: `EventhdlrPlugin.CatchVarEvent`,
   `DropVarEvent`, `CatchRowEvent` and `DropRowEvent`, with `Try*` forms.
   Bound, objective, domain and row-change events now reach `Execute`.
@@ -43,6 +50,12 @@ uses [Semantic Versioning](https://semver.org/).
   not fit in one ASCII byte is `RetcodeInvalidData`.
 - `EventMaskGlobal`, the bits SCIP delivers through its global event
   filter, and `EventMask.String`, which names the set bits.
+- Opt-in row retention: `Row.Capture` / `TryCapture` take an extra SCIP
+  capture so a handle can outlive the callback that obtained it, until
+  the matching `Row.Release` / `TryRelease` or until `FreeTransform` /
+  `Model.Free`. Capture is a refcount. Uncaptured rows keep the previous
+  callback-scoped lifetime and the post-add release of the binding's
+  create capture.
 
 ### Changed
 
@@ -60,6 +73,14 @@ uses [Semantic Versioning](https://semver.org/).
   ```
 
   `SetBoolParam("misc/catchctrlc", true)` restores SCIP's own handler.
+- Support SCIP 10.1.1. CI and the installation docs pin that release
+  (`scipoptsuite_10.1.1-1+jammy_amd64.deb` on Ubuntu 22.04). Header
+  enums, return codes, event masks and stage checks used by the binding
+  are unchanged from 10.0.2. `SCIPgetStatus` is now safe in the INIT
+  stage; the binding still treats a fresh model as `StatusUnknown`.
+  After a node limit past the root, SCIP 10.1.1 may leave the current
+  node LP infeasible, so reduced costs are reported only while that LP
+  is optimal.
 - The finalizer reports a leak before freeing a `Model` collected without
   `Free`. Step 2 of #24, which would make `Free` the only release path, is
   still planned separately.
@@ -73,6 +94,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Release a variable or constraint when a later create step fails, including
+  a refused `SCIPaddVar` / `SCIPaddCons` and a coefficient or term that
+  cannot be added. The caller still receives the original error. Freeing
+  the model no longer warns that original objects were not released.
 - Keep per-variable event catches across an internal SCIP restart during
   a single `Solve` call. Restart `EXITSOL` no longer drops those
   subscriptions, so handlers that catch once keep receiving bound events

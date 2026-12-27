@@ -164,6 +164,12 @@ func joinDetail(a, b string) string {
 // deleted". The transform-generation check still covers every node handle
 // after FreeTransform, when the tombstone table is purged.
 //
+// Row handles have a further rule, applied after handleErr by Row.live:
+// a row whose last capture the binding dropped -> InvalidCall, detail
+// "row was released". Uncaptured query rows stay callback-scoped; an
+// explicit Row.Capture keeps the row alive until Release, FreeTransform
+// or Free.
+//
 // Liveness is judged by instance identity (Scip.root), so handles minted
 // inside callbacks with a weak wrapper die with their owner. Ownership is
 // judged by raw instance: a top-level callback handle shares its owner's
