@@ -98,6 +98,11 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Refuse `EnableExactSolving` and `TryEnableExactSolving(true)` on SCIP
+  older than 10.1. SCIP 10.0.x exact mode can report a solvable problem as
+  infeasible; the error names the loaded library version and the 10.1.0
+  minimum. Turning exact mode off is not version-gated. Normal solving
+  still works on every SCIP 10.
 - Release a variable or constraint when a later create step fails, including
   a refused `SCIPaddVar` / `SCIPaddCons` and a coefficient or term that
   cannot be added. The caller still receives the original error. Freeing

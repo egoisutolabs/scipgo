@@ -217,8 +217,14 @@ The Homebrew and release packages have it. Without it,
 ## Exact solving
 
 SCIP 10 can solve a MIP in rational arithmetic end to end, so that bounds,
-LP solutions and the final answer carry no floating-point round-off. Enable
-it on a fresh model, before plugins are included or a problem is created:
+LP solutions and the final answer carry no floating-point round-off. Exact
+mode requires SCIP 10.1 or later. SCIP 10.0.x has an exact-mode bug that
+can report a solvable problem as infeasible, so `EnableExactSolving` and
+`TryEnableExactSolving(true)` refuse those versions with an error that
+names the loaded library version and the 10.1 minimum. Normal
+(floating-point) solving is unaffected and still works on every SCIP 10.
+Enable exact mode on a fresh model, before plugins are included or a
+problem is created:
 
 ```go
 model := scip.NewModel().

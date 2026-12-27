@@ -165,9 +165,13 @@ SCIP was built without thread support (its TPI). The Homebrew and release
 packages have it; a source build needs `-DTPI=tny` or `-DTPI=omp`.
 
 **Exact solving fails to enable**
-Exact mode needs a SCIP built with rational arithmetic support. The
-Homebrew and release packages include it. A source build needs GMP, MPFR
-and Boost available at configure time; check the SCIP install notes.
+Exact mode needs SCIP 10.1 or later, and a SCIP built with rational
+arithmetic support. SCIP 10.0.x has an exact-mode bug that can report a
+solvable problem as infeasible, so `TryEnableExactSolving(true)` refuses
+those versions and names the loaded library version and the 10.1 minimum.
+Normal solving is unaffected. The Homebrew and release packages include
+rational arithmetic. A source build needs GMP, MPFR and Boost available at
+configure time; check the SCIP install notes.
 
 **Console shows `[paramset.c:...] ERROR: parameter <...> unknown`**
 That is SCIP's own error log, printed to stderr alongside the `*scip.Error`

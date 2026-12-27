@@ -6,18 +6,63 @@ package scip
 import "C"
 
 import (
+	"fmt"
 	"math/big"
 	"runtime"
 	"unsafe"
 )
+
+// exactSolvingMinMajor and exactSolvingMinMinor are the oldest SCIP that
+// exact mode is offered on. SCIP 10.0.x can report a solvable problem as
+// infeasible in exact mode; 10.1.0 returns the correct status.
+const (
+	exactSolvingMinMajor   = 10
+	exactSolvingMinMinor   = 1
+	exactSolvingMinVersion = "10.1.0"
+)
+
+// scipLibraryVersion reports the loaded libscip version. The getters take
+// no SCIP instance; they read the linked library.
+func scipLibraryVersion() (major, minor, tech int) {
+	return int(C.SCIPmajorVersion()), int(C.SCIPminorVersion()), int(C.SCIPtechVersion())
+}
+
+func formatSCIPVersion(major, minor, tech int) string {
+	return fmt.Sprintf("%d.%d.%d", major, minor, tech)
+}
+
+// exactSolvingVersionDetail returns a detail string when major.minor.tech
+// is older than 10.1, naming both the version found and the minimum
+// required. An empty string means the version is new enough.
+func exactSolvingVersionDetail(major, minor, tech int) string {
+	if major > exactSolvingMinMajor || (major == exactSolvingMinMajor && minor >= exactSolvingMinMinor) {
+		return ""
+	}
+	return fmt.Sprintf("exact solving requires SCIP %s or later; loaded library is %s",
+		exactSolvingMinVersion, formatSCIPVersion(major, minor, tech))
+}
+
+// exactSolvingVersionError is the *Error TryEnableExactSolving returns when
+// the given library version cannot run exact mode.
+func (m Model) exactSolvingVersionError(major, minor, tech int) error {
+	detail := exactSolvingVersionDetail(major, minor, tech)
+	if detail == "" {
+		return nil
+	}
+	return m.invalid("EnableExactSolving", RetcodeInvalidCall, detail)
+}
 
 // TryEnableExactSolving enables or disables SCIP's exact solving mode, in
 // which the solver works in rational arithmetic end to end: LP solves,
 // bounds and solutions carry no floating-point roundoff. SCIP only allows
 // the switch in the Init stage — before plugins are included or a problem is
 // created or read — so call it on a fresh Model; the whole solve then runs
-// exact. In exact mode Solution.ValExact and Model.ObjValExact report the
-// rational values; the float64 accessors return their projections.
+// exact. Enabling requires SCIP 10.1.0 or later: 10.0.x can report a
+// solvable problem as infeasible in exact mode, so TryEnableExactSolving(true)
+// returns an *Error naming the loaded library version and the 10.1.0
+// minimum. Disabling is not version-gated. In exact mode Solution.ValExact
+// and Model.ObjValExact report the rational values; the float64 accessors
+// return their projections.
 func (m Model) TryEnableExactSolving(enable bool) error {
 	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("EnableExactSolving"); err != nil {
@@ -26,6 +71,12 @@ func (m Model) TryEnableExactSolving(enable bool) error {
 	if st := m.scip.stage(); st != StageInit {
 		return m.invalid("EnableExactSolving", RetcodeInvalidCall,
 			"exact solving mode can only be switched on a fresh model (stage Init)")
+	}
+	if enable {
+		major, minor, tech := scipLibraryVersion()
+		if err := m.exactSolvingVersionError(major, minor, tech); err != nil {
+			return err
+		}
 	}
 	return m.call("EnableExactSolving", C.scipgo_enableExact(m.scip.raw, cBool(enable)))
 }
