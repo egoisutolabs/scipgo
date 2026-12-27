@@ -8,6 +8,11 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A `Dockerfile` and `.dockerignore` that install Go 1.25 and SCIP 10.1.1
+  on Ubuntu 22.04, matching CI, so `make verify` and the examples run
+  without a local SCIP install. The default command is `make verify`.
+  The official SCIP Ubuntu package is `linux/amd64`; Apple Silicon hosts
+  need `--platform=linux/amd64`.
 - Exact modeling from Go: `AddVarExact` / `TryAddVarExact` and
   `AddConsExact` / `TryAddConsExact` take `*big.Rat` bounds, objective
   coefficients, row coefficients and sides. A `nil` lower bound or

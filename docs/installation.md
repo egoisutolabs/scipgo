@@ -99,7 +99,47 @@ func main() {
 
 ## Docker
 
-A minimal image for a service that uses scipgo:
+The repository ships a development image that matches CI: Ubuntu 22.04,
+Go 1.25, and the SCIP 10.1.1 Ubuntu package. Use it to build, test, and
+run examples without installing SCIP on the host.
+
+```bash
+git clone https://github.com/egoisutolabs/scipgo.git
+cd scipgo
+docker build -t scipgo .
+```
+
+The official SCIP Ubuntu package (`scipoptsuite_10.1.1-1+jammy_amd64.deb`)
+is `linux/amd64`. On Apple Silicon or another arm64 host, pass the
+platform on every build and run:
+
+```bash
+docker build --platform=linux/amd64 -t scipgo .
+docker run --rm --platform=linux/amd64 scipgo
+```
+
+The default command is `make verify`, the same gate CI runs on Linux
+(`gofmt`, `go vet`, `go test ./...`, and a build of every example).
+Override it to run one check, an example, or a shell:
+
+```bash
+# Tests only
+docker run --rm scipgo go test ./...
+
+# An example. Run from the example directory so paths under data/test resolve.
+docker run --rm -w /src/examples/knapsack scipgo go run .
+
+# Interactive shell with the checkout mounted, so edits on the host are visible
+docker run --rm -it -v "$PWD":/src -w /src scipgo bash
+```
+
+On Apple Silicon, add `--platform=linux/amd64` to those `docker run`
+commands as well.
+
+### Docker for an application that imports scipgo
+
+A minimal image for a service that uses scipgo, following the same
+SCIP 10.1.1 + Go 1.25 pattern:
 
 ```dockerfile
 ARG SCIP_VERSION=10.1.1

@@ -72,6 +72,25 @@ Go 1.25 or newer and a C compiler are required. SCIP in a custom location,
 Docker images and build errors are covered in the
 [installation guide](docs/installation.md).
 
+### Docker
+
+The repository `Dockerfile` matches CI: Ubuntu 22.04, Go 1.25, and SCIP
+10.1.1. Build once, then run tests and examples without installing SCIP:
+
+```bash
+docker build -t scipgo .
+# Apple Silicon / arm64: docker build --platform=linux/amd64 -t scipgo .
+
+docker run --rm scipgo
+# Apple Silicon / arm64: docker run --rm --platform=linux/amd64 scipgo
+
+docker run --rm -w /src/examples/knapsack scipgo go run .
+docker run --rm -it -v "$PWD":/src -w /src scipgo bash
+```
+
+The default command is `make verify`. The official SCIP Ubuntu package is
+`linux/amd64`, so pass `--platform=linux/amd64` on Apple Silicon.
+
 ## Documentation
 
 The [documentation](docs/README.md) walks through the binding from the
