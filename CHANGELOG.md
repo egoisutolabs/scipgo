@@ -50,6 +50,12 @@ uses [Semantic Versioning](https://semver.org/).
   not fit in one ASCII byte is `RetcodeInvalidData`.
 - `EventMaskGlobal`, the bits SCIP delivers through its global event
   filter, and `EventMask.String`, which names the set bits.
+- Opt-in row retention: `Row.Capture` / `TryCapture` take an extra SCIP
+  capture so a handle can outlive the callback that obtained it, until
+  the matching `Row.Release` / `TryRelease` or until `FreeTransform` /
+  `Model.Free`. Capture is a refcount. Uncaptured rows keep the previous
+  callback-scoped lifetime and the post-add release of the binding's
+  create capture.
 
 ### Changed
 

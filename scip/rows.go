@@ -60,8 +60,8 @@ var rowsReleasedForTest int
 // instance invalidation provides the stronger lifetime check. Rows the
 // binding adds are never tombstoned: SCIP holds its own capture while it
 // uses them, and they stay inspectable. Rows SCIP releases on its own (a
-// cut removed from the LP) remain undetectable here; that is the open
-// handle-liveness problem of #20.
+// cut removed from the LP) remain undetectable here unless the handle was
+// kept alive with Row.Capture.
 var deadRows = struct {
 	sync.Mutex
 	m map[*C.SCIP_ROW]map[*C.SCIP]uint64
@@ -100,9 +100,14 @@ func purgeDeadRows(owner *C.SCIP) {
 }
 
 // deadRowErr reports the error a method on a released row returns. Query
-// handles (incarnation 0) are never killed by tombstones: the binding did
-// not mint them and cannot know which allocation of the address they saw.
+// handles (incarnation 0) are never killed by incarnation tombstones: the
+// binding did not mint them and cannot know which allocation of the
+// address they saw. A row the binding itself freed after an explicit
+// Capture is killed for every handle by the epoch tombstone instead.
 func (r Row) deadRowErr(op string) error {
+	if err := capturedRowDeadErr(r, op); err != nil {
+		return err
+	}
 	if r.inc == 0 || r.raw == nil {
 		return nil
 	}
@@ -187,6 +192,7 @@ func discardRowsOfOwner(raw *C.SCIP) {
 		}
 	}
 	rowOwners.Unlock()
+	discardUserCapturesOfOwner(raw)
 }
 
 // releaseRowsOfOwner drops the binding's captures on every row still held
@@ -201,6 +207,7 @@ func releaseRowsOfOwner(raw *C.SCIP) error {
 // caller knows is current — copyDies must pass the one it read before
 // forgetting the copy, since afterwards copyIncarnation reports 0.
 func releaseRowsOfOwnerInc(raw *C.SCIP, curInc uint64) error {
+	capErr := releaseUserCapturesOfOwnerInc(raw, curInc)
 	rowOwners.Lock()
 	var rows []*C.SCIP_ROW
 	var owners []rowOwner
@@ -251,6 +258,9 @@ func releaseRowsOfOwnerInc(raw *C.SCIP, curInc uint64) error {
 	rowOwners.Lock()
 	rowsReleasedForTest += len(rows) - len(failed)
 	rowOwners.Unlock()
+	if firstErr == nil {
+		firstErr = capErr
+	}
 	return firstErr
 }
 
@@ -266,14 +276,18 @@ func discardStaleRows(raw *C.SCIP, curInc uint64) {
 	rowOwners.Unlock()
 }
 
-// TryRelease releases the binding's capture on a row it created, freeing it
+// TryRelease drops one explicit Capture hold, or, if the row has none,
+// releases the binding's capture on a row it created, freeing it
 // immediately when SCIP holds no other capture — for a plugin that built a
 // row and then decided not to add it. Rows added through Model.AddCut,
 // Prober.AddRow or Diver.AddRow are released by those methods; rows the
 // binding did not create (results of Constraint.Row, Col.Rows) are not the
-// binding's to release. Query-derived and already-added rows fail with
-// RetcodeInvalidData; an already-released binding-created handle fails with
-// RetcodeInvalidCall. After a successful release the Row is no longer usable.
+// binding's to release unless they were captured. Query-derived and
+// already-added rows that were never captured fail with RetcodeInvalidData;
+// an already-released binding-created handle fails with RetcodeInvalidCall.
+// Releasing an uncaptured query row, or releasing a capture twice, is an
+// error and never calls SCIPreleaseRow unbalanced. If that release dropped
+// the last capture, the Row is no longer usable.
 func (r Row) TryRelease() error {
 	defer runtime.KeepAlive(r.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	m := Model{scip: r.scip}
@@ -283,12 +297,15 @@ func (r Row) TryRelease() error {
 	if err := r.deadRowErr("Row.Release"); err != nil {
 		return err
 	}
+	if held, err := releaseUserCapture(r); held {
+		return err
+	}
 	rowOwners.Lock()
 	owner, ok := rowOwners.rows[r.raw]
 	rowOwners.Unlock()
 	notOurs := func() error {
 		return Model{scip: r.scip}.invalid("Row.Release", RetcodeInvalidData,
-			"row was not created by the binding, or is already released")
+			"row is not captured, was not created by the binding, or is already released")
 	}
 	if !ok {
 		return notOurs()
@@ -317,6 +334,6 @@ func (r Row) TryRelease() error {
 	return nil
 }
 
-// Release releases the binding's capture on the row; see TryRelease. It
-// panics on failure.
+// Release drops one explicit Capture hold, or the binding's capture on a
+// never-added row; see TryRelease. It panics on failure.
 func (r Row) Release() { must(r.TryRelease()) }

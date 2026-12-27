@@ -81,6 +81,7 @@ row you created.
 | `Age`, `ActiveLPCount`, `NLpSinceCreate`, `Depth`, `Rank` | Statistics SCIP keeps for cut management |
 | `OriginType`, `Constraint` | Who created the row, and the constraint if it came from one |
 | `SetCoeff`, `SetRank` | Mutators, for rows you created |
+| `Capture`, `Release` | Opt-in retention past callback scope, and the matching drop |
 
 A constraint's row is reached through `Constraint.Row`; for a linear
 constraint `DualSol` and `FarkasDualSol` on the constraint itself are
@@ -116,10 +117,20 @@ added — is dead: every further operation on its handle returns
 `RetcodeInvalidCall`, even after the address is reused for a fresh row
 (handles carry the incarnation of the allocation they saw). Retained rows
 are not marked dead merely because the binding released its capture: SCIP's
-capture keeps them inspectable while it uses them. Two gaps remain
-undetectable — a cut SCIP filters away at `AddCut`, and a cut it later
-removes from the LP on its own; both are the handle-liveness problem tracked in
-[#20](https://github.com/egoisutolabs/scipgo/issues/20).
+capture keeps them inspectable while it uses them.
+
+To keep a row past the callback that obtained it, call `Row.Capture` (or
+`TryCapture`). Each successful `Capture` takes one extra SCIP capture and
+must be paired with `Release` / `TryRelease`. Capture is a refcount, not
+an idempotent flag: two captures need two releases. The captured handle
+stays valid until the last matching `Release`, or until `FreeTransform` or
+`Model.Free` drops any capture still outstanding. `Release` of an
+uncaptured query row, and a second `Release` after the last capture is
+gone, return an error and do not call `SCIPreleaseRow` unbalanced. If the
+last capture was the one keeping the row alive, the handle is tombstoned
+and every later method reports `RetcodeInvalidCall` (`row was released`).
+Uncaptured rows keep the previous lifetime: the binding still releases its
+create capture after a successful add, and query rows stay callback-scoped.
 
 ## Columns
 
@@ -136,10 +147,11 @@ A `Col` is a variable's column in the LP, reached with `Variable.Col`:
 | `IsIntegral`, `IsRemovable` | Flags |
 
 Rows, columns and nodes exist only inside the solve, and not necessarily
-for all of it. SCIP releases a row once it has left the LP and the cut
-pool; the binding does not detect that earlier release, so keep a `Row`
-handle only while SCIP still exposes it and store the row's name for later
-reference.
+for all of it. SCIP releases an uncaptured row once it has left the LP and
+the cut pool; the binding does not detect that earlier release, so keep an
+uncaptured `Row` handle only while SCIP still exposes it, call
+`Row.Capture` if the handle must live longer, and store the row's name
+for later reference.
 
 A `Node` is different: the binding watches SCIP's `NODEDELETE` event and
 marks the handle dead when SCIP is about to free the node. Every `Node`
