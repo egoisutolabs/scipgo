@@ -8,6 +8,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `ThreadSafe` reports whether the SCIP this program was built against
+  was compiled with `SCIP_THREADSAFE`. Parallel `Solve` calls on
+  independent models need a thread-safe build; the binding adds no
+  locking of its own.
 - Per-variable and per-row event catches: `EventhdlrPlugin.CatchVarEvent`,
   `DropVarEvent`, `CatchRowEvent` and `DropRowEvent`, with `Try*` forms.
   Bound, objective, domain and row-change events now reach `Execute`.

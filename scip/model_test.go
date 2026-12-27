@@ -338,6 +338,9 @@ func TestComparison(t *testing.T) {
 }
 
 func TestThreadSafety(t *testing.T) {
+	if !ThreadSafe() {
+		t.Skip("SCIP was not built with SCIP_THREADSAFE")
+	}
 	const n = 100
 	done := make(chan Status, n)
 	for i := 0; i < n; i++ {
