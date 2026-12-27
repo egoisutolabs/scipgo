@@ -114,16 +114,21 @@ must be ended with `End` before the callback that started them returns.
 ## Goroutines
 
 A `Model` and every handle derived from it belong to one goroutine at a
-time. SCIP is not thread-safe, and the binding does not add locking around
-it. Two rules make this workable:
+time. SCIP is not thread-safe for a single instance, and the binding does
+not add locking around it. Two rules make this workable:
 
 - **`Interrupt` is the exception.** It may be called from any goroutine
   while a solve runs on another; that is its purpose. `SolveContext` and
   `SolveConcurrentContext` are built on it.
-- **Independent models are independent.** Several goroutines may each own
-  a model and solve concurrently, with one caveat: `SolveConcurrent` uses
-  SCIP's process-wide thread pool, so concurrent solves on different models
-  take turns. Plain `Solve` calls run in parallel without restriction.
+- **Independent models are independent when SCIP was built thread-safe.**
+  Several goroutines may each own a model and solve concurrently, with one
+  caveat: `SolveConcurrent` uses SCIP's process-wide thread pool, so
+  concurrent solves on different models take turns. Plain `Solve` calls
+  on independent models run in parallel only when the linked SCIP was
+  compiled with `THREADSAFE=ON` (the default). `ThreadSafe` reports
+  whether the SCIP this program was built against has that flag; a
+  non-thread-safe build shares global state, so those solves must take
+  turns. The binding adds no locking of its own.
 
 Plugin callbacks run on the goroutine that called `Solve`, except for
 copies inside `SolveConcurrent` workers, which run on the worker threads

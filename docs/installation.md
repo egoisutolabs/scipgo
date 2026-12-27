@@ -49,12 +49,15 @@ If no package fits, build the suite as a shared library and install it:
 
 ```bash
 tar xf scipoptsuite-10.1.1.tgz && cd scipoptsuite-10.1.1
-cmake -B build -DCMAKE_BUILD_TYPE=Release -DSHARED=ON -DCMAKE_INSTALL_PREFIX=/opt/scip
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DSHARED=ON -DTHREADSAFE=ON -DCMAKE_INSTALL_PREFIX=/opt/scip
 cmake --build build --parallel
 sudo cmake --install build
 ```
 
-Then point cgo at it, as described in the next section.
+`-DTHREADSAFE=ON` is SCIP's default and is required for independent models
+to solve in parallel; `scip.ThreadSafe` reports whether the headers this
+program was built against have it. Then point cgo at it, as described in
+the next section.
 
 ## SCIP in a custom location
 

@@ -8,6 +8,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `ThreadSafe` reports whether the SCIP this program was built against
+  was compiled with `SCIP_THREADSAFE`. Parallel `Solve` calls on
+  independent models need a thread-safe build; the binding adds no
+  locking of its own.
 - `Model.TryVarCopyOf` and `Model.VarCopyOf` map a parent `Variable` to
   its counterpart in a sub-SCIP copy, for `Copyable` plugins. The lookup
   is by name from `StageTransformed` onward, tries the transformed name

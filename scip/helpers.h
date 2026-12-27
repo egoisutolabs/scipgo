@@ -84,6 +84,10 @@ void scipgo_setErrorPrintingDefault(void);
 
 SCIP_RETCODE scipgo_enableExact(SCIP* scip, SCIP_Bool enable);
 
+/* 1 if the SCIP headers this program was built against define
+   SCIP_THREADSAFE, else 0. */
+int scipgo_threadSafe(void);
+
 /* Exact (rational) value readout: write a malloc'd string representation of
    the value into *str (free with free()); the caller parses it. */
 SCIP_RETCODE scipgo_solValExact(SCIP* scip, SCIP_SOL* sol, SCIP_VAR* var, char** str);
