@@ -155,11 +155,14 @@ stage onward, and keeps the result in the fresh value `Copy` returns.
 in a later callback. The lookup is by name: SCIP copies a variable under
 the source name, and LNS and concurrent copies are made from the parent's
 transformed variables (`t_<name>` in SCIP 10). `VarCopyOf` tries that
-transformed name first and falls back to the original name. It returns
-`false` when the copy has no counterpart (presolve removed the variable,
-or it was relaxation-only). Variable names in the copy must be unique;
-a duplicate is reported as an error rather than silently matching the
-wrong variable. Constraint handles are not mapped. A plugin with
+transformed name first and falls back to the original name. A nested
+copy of a transformed sub-SCIP adds another `t_` prefix, and the lookup
+walks that chain; a handle from the root or from an ancestor copy is
+accepted. It returns `false` when the copy has no counterpart (presolve
+removed the variable, or it was relaxation-only). Variable names in the
+copy must be unique; a duplicate is reported as an error rather than
+silently matching the wrong variable. Adding a variable after a lookup
+rescans the names. Constraint handles are not mapped. A plugin with
 mutable state needs a fresh value too, since a copy inside a concurrent
 worker runs on that worker's thread at the same time as the other copies
 and the original.

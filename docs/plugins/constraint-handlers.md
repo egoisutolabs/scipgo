@@ -136,8 +136,9 @@ receives, from the Transformed stage onward, and keep the mapped handles
 in the fresh value `Copy` returns. `Copy` runs before the copy has
 variables, so do the lookup in `Check` or `Enforce`. The match is by
 name, so names in the copy must be unique; `false` means the copy has no
-counterpart for that variable. Do that when sub-MIP heuristics matter
-for your problem; otherwise leave `Copy` out.
+counterpart for that variable. Nested sub-SCIPs are resolved the same
+way. Do that when sub-MIP heuristics matter for your problem; otherwise
+leave `Copy` out.
 
 ## Notes
 

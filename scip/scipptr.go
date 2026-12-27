@@ -1081,6 +1081,7 @@ func (s *Scip) createVar(lb, ub, obj float64, name string, varType VarType) (*C.
 	if err := retcodeError(C.SCIPaddVar(s.raw, varPtr)); err != nil {
 		return nil, err
 	}
+	forgetVarCopyNames(s.raw)
 	return varPtr, nil
 }
 
@@ -1101,6 +1102,7 @@ func (s *Scip) createVarSolving(lb, ub, obj float64, name string, varType VarTyp
 		return nil, err
 	}
 	mustOK(C.SCIPreleaseVar(s.raw, &varPtr))
+	forgetVarCopyNames(s.raw)
 	return transVar, nil
 }
 
@@ -1122,6 +1124,7 @@ func (s *Scip) createPricedVar(lb, ub, obj float64, name string, varType VarType
 		return nil, err
 	}
 	mustOK(C.SCIPreleaseVar(s.raw, &varPtr))
+	forgetVarCopyNames(s.raw)
 	return transVar, nil
 }
 

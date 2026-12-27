@@ -284,6 +284,154 @@ func TestVarCopyOfStageAndHandleGuards(t *testing.T) {
 	expectErrorPanic(t, "VarCopyOf on freed model", RetcodeInvalidCall, func() { solved.VarCopyOf(x1) })
 }
 
+type cacheBumpHeur struct {
+	parent    Variable
+	collide   string
+	firstOK   *atomic.Bool
+	secondErr *atomic.Value
+	ran       *atomic.Bool
+}
+
+func (h *cacheBumpHeur) Copy() any { return h }
+
+func (h *cacheBumpHeur) Execute(model Model, _ HeuristicPlugin, _ HeurTiming, _ bool) HeurResult {
+	if h.ran.Swap(true) {
+		return HeurResultDidNotRun
+	}
+	bumpVarCopyCache(model, h.parent, h.collide, false, h.firstOK, h.secondErr)
+	return HeurResultDidNotRun
+}
+
+type cacheBumpPricer struct {
+	parent    Variable
+	collide   string
+	firstOK   *atomic.Bool
+	secondErr *atomic.Value
+	ran       *atomic.Bool
+}
+
+func (p *cacheBumpPricer) GenerateColumns(model Model, _ PricerPlugin, _ bool) PricerResult {
+	if p.ran.Swap(true) {
+		return PricerResult{State: PricerResultStateNoColumns}
+	}
+	bumpVarCopyCache(model, p.parent, p.collide, true, p.firstOK, p.secondErr)
+	return PricerResult{State: PricerResultStateNoColumns}
+}
+
+func bumpVarCopyCache(model Model, parent Variable, collide string, priced bool, firstOK *atomic.Bool, secondErr *atomic.Value) {
+	_, ok, err := model.TryVarCopyOf(parent)
+	if err != nil {
+		secondErr.Store(err)
+		return
+	}
+	if ok {
+		firstOK.Store(true)
+	}
+	if priced {
+		model.AddPricedVar(0, 1, 0, collide, VarTypeBinary)
+	} else {
+		model.AddVar(0, 1, 0, collide, VarTypeBinary)
+	}
+	_, _, err = model.TryVarCopyOf(parent)
+	if err != nil {
+		secondErr.Store(err)
+	}
+}
+
+func TestVarCopyOfInvalidatesCacheAfterAddVar(t *testing.T) {
+	h := &cacheBumpHeur{firstOK: new(atomic.Bool), secondErr: new(atomic.Value), ran: new(atomic.Bool)}
+	model := createTestModel(t)
+	h.parent = model.Vars()[0]
+	h.collide = h.parent.Name()
+	model.IncludeHeur("cachebump", "", 1000000, 'c', 1, 0, -1, HeurTimingBeforeNode, false, h)
+	model.Solve()
+	if !h.ran.Load() {
+		t.Fatal("heuristic never ran")
+	}
+	if !h.firstOK.Load() {
+		t.Fatal("first VarCopyOf did not succeed")
+	}
+	err, _ := h.secondErr.Load().(error)
+	if !errors.Is(err, RetcodeInvalidData) {
+		t.Fatalf("VarCopyOf after colliding AddVar: %v", err)
+	}
+}
+
+func TestVarCopyOfInvalidatesCacheAfterAddPricedVar(t *testing.T) {
+	p := &cacheBumpPricer{firstOK: new(atomic.Bool), secondErr: new(atomic.Value), ran: new(atomic.Bool)}
+	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("simple.lp"))
+	for _, c := range model.Conss() {
+		model.SetConsModifiable(c, true)
+	}
+	p.parent = model.Vars()[0]
+	p.collide = p.parent.Name()
+	model.Add(NewPricer(p))
+	model.Solve()
+	if !p.ran.Load() {
+		t.Fatal("pricer never ran")
+	}
+	if !p.firstOK.Load() {
+		t.Fatal("first VarCopyOf did not succeed")
+	}
+	err, _ := p.secondErr.Load().(error)
+	if !errors.Is(err, RetcodeInvalidData) {
+		t.Fatalf("VarCopyOf after colliding AddPricedVar: %v", err)
+	}
+}
+
+func TestVarCopyOfNestedTransformedCopies(t *testing.T) {
+	source := createTestModel(t)
+	x1 := source.Vars()[0]
+	h := &mappingConshdlr{vars: []Variable{x1}}
+	source.IncludeConshdlr("mapcons", "", -1, -1, h)
+	solved := source.Solve()
+
+	copy1 := testModel(t).HideOutput()
+	copySCIP(t, solved, copy1)
+	copy1 = copy1.Solve()
+	mid, ok, err := Model{scip: weakScip(copy1.scip.raw)}.TryVarCopyOf(x1)
+	if err != nil || !ok {
+		t.Fatalf("copy1 lookup: ok=%v err=%v", ok, err)
+	}
+
+	copy2 := testModel(t).HideOutput()
+	copySCIP(t, copy1, copy2)
+	if copy2.Stage() != StageProblem {
+		t.Fatalf("copy2 stage %v", copy2.Stage())
+	}
+	foundNested := false
+	wantOrig := "t_" + mid.Name()
+	for _, v := range copy2.Vars() {
+		if v.Name() == mid.Name() || v.Name() == wantOrig {
+			foundNested = true
+		}
+	}
+	if !foundNested {
+		t.Fatalf("nested copy is missing counterpart of %q (looked for %q)", mid.Name(), wantOrig)
+	}
+
+	copy2 = copy2.Solve()
+	nested := Model{scip: weakScip(copy2.scip.raw)}
+	got, ok, err := nested.TryVarCopyOf(x1)
+	if err != nil || !ok {
+		t.Fatalf("nested lookup of root variable: ok=%v err=%v", ok, err)
+	}
+	if !got.IsTransformed() {
+		t.Fatal("nested lookup must return the transformed variable")
+	}
+	if got.Name() != "t_"+mid.Name() && got.Name() != "t_t_"+mid.Name() {
+		t.Fatalf("nested copy name %q, mid copy name %q", got.Name(), mid.Name())
+	}
+
+	gotMid, ok, err := nested.TryVarCopyOf(mid)
+	if err != nil || !ok {
+		t.Fatalf("nested lookup of intermediate handle: ok=%v err=%v", ok, err)
+	}
+	if gotMid.Name() != got.Name() {
+		t.Fatalf("intermediate handle mapped to %q, root mapped to %q", gotMid.Name(), got.Name())
+	}
+}
+
 func TestCopyablePluginVarCopyOfInSubscip(t *testing.T) {
 	h := &mappingConshdlr{
 		copies:   new(atomic.Int32),

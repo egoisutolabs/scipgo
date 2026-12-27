@@ -12,7 +12,9 @@ uses [Semantic Versioning](https://semver.org/).
   its counterpart in a sub-SCIP copy, for `Copyable` plugins. The lookup
   is by name from `StageTransformed` onward, tries the transformed name
   first, and reports a missing counterpart as `false`. Duplicate variable
-  names in the copy are rejected.
+  names in the copy are rejected. Nested transformed copies are resolved
+  through the extra `t_` prefixes, and adding a variable invalidates the
+  duplicate-name cache.
 - Per-variable and per-row event catches: `EventhdlrPlugin.CatchVarEvent`,
   `DropVarEvent`, `CatchRowEvent` and `DropRowEvent`, with `Try*` forms.
   Bound, objective, domain and row-change events now reach `Execute`.
