@@ -89,4 +89,8 @@ SCIP_RETCODE scipgo_enableExact(SCIP* scip, SCIP_Bool enable);
 SCIP_RETCODE scipgo_solValExact(SCIP* scip, SCIP_SOL* sol, SCIP_VAR* var, char** str);
 SCIP_RETCODE scipgo_solOrigObjExact(SCIP* scip, SCIP_SOL* sol, char** str);
 
+/* Reference count of an LP row. SCIP has no public getter; the binding uses
+   this to tell whether dropping the last user capture freed the row. */
+int scipgo_rowGetNUses(SCIP_ROW* row);
+
 #endif /* SCIPGO_HELPERS_H */

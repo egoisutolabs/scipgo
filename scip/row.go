@@ -9,16 +9,18 @@ import "runtime"
 
 // Row is a row in the LP relaxation.
 type Row struct {
-	raw  *C.SCIP_ROW
-	scip *Scip
-	gen  uint64 // transform generation at creation; see handleErr
-	inc  uint64 // incarnation of the binding-created allocation; 0 for query handles; see deadRows
+	raw   *C.SCIP_ROW
+	scip  *Scip
+	gen   uint64 // transform generation at creation; see handleErr
+	inc   uint64 // incarnation of the binding-created allocation; 0 for query handles; see deadRows
+	epoch uint64 // row-free epoch at creation; see captured row tombstones
 }
 
 func (s *Scip) newRow(raw *C.SCIP_ROW) Row {
 	h := Row{raw: raw, scip: s}
 	if raw != nil {
 		h.gen = s.gen(false)
+		h.epoch = rowEpochLoad(s.raw)
 	}
 	return h
 }

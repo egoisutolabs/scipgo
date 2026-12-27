@@ -4,6 +4,7 @@
 #include "_cgo_export.h"
 #include "scip/message_default.h"
 #include "scip/struct_message.h"
+#include "scip/struct_lp.h"
 
 uintptr_t scipgo_branchruleId(SCIP_BRANCHRULE* branchrule) { return (uintptr_t)SCIPbranchruleGetData(branchrule); }
 uintptr_t scipgo_eventhdlrId(SCIP_EVENTHDLR* eventhdlr) { return (uintptr_t)SCIPeventhdlrGetData(eventhdlr); }
@@ -516,4 +517,9 @@ SCIP_RETCODE scipgo_solOrigObjExact(SCIP* scip, SCIP_SOL* sol, char** str)
     rc = scipgo_rationalString(rat, str);
     SCIPrationalFree(&rat);
     return rc;
+}
+
+int scipgo_rowGetNUses(SCIP_ROW* row)
+{
+    return row == NULL ? 0 : row->nuses;
 }

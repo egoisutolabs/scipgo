@@ -146,6 +146,7 @@ func newScip() (*Scip, error) {
 	s := &Scip{raw: scipPtr, createdAt: creationSite()}
 	forgetCopy(scipPtr)         // the address may have belonged to a freed sub-SCIP
 	discardRowsOfOwner(scipPtr) // its stale row entries are dangling: drop, never release
+	dropRowLifeState(scipPtr)   // ditto for captured-row tombstones of a previous occupant
 	dropNodeState(scipPtr)      // ditto for node-deletion tombstones of a previous occupant
 	instances.Lock()
 	instances.m[scipPtr] = weak.Make(s)
@@ -240,8 +241,9 @@ func (s *Scip) free() error {
 		}
 	}
 
-	// The binding's still-held row captures go before SCIPfree tears down
-	// the LP; a debug SCIP asserts if they outlive the instance.
+	// User captures and the binding's still-held row captures go before
+	// SCIPfree tears down the LP; a debug SCIP asserts if they outlive
+	// the instance.
 	if err := releaseRowsOfOwner(s.raw); err != nil && firstErr == nil {
 		firstErr = err
 	}
@@ -253,7 +255,9 @@ func (s *Scip) free() error {
 	// them, and the tombstones, like the copy teardown does.
 	discardRowsOfOwner(raw)
 	purgeDeadRows(raw)
+	purgeCapturedRowTombs(raw)
 	purgeDeadNodes(raw)
+	dropRowLifeState(raw)
 	dropNodeState(raw)
 	// Drop panics stashed by plugin free callbacks: the raw pointer may be
 	// reused by a later SCIPcreate, which would otherwise rethrow them.
@@ -1515,8 +1519,9 @@ func (s *Scip) addRow(row Row, forceCut bool) (bool, error) {
 
 func (s *Scip) freeTransform() error {
 	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
-	// Rows created and never added are the binding's to release before the
-	// transformed problem — and the LP holding its captures — goes away.
+	// User captures and rows created but never added are the binding's to
+	// release before the transformed problem — and the LP holding its
+	// captures — goes away.
 	relErr := releaseRowsOfOwner(s.raw)
 	err := retcodeError(C.SCIPfreeTransform(s.raw))
 	if err == nil {
@@ -1525,6 +1530,7 @@ func (s *Scip) freeTransform() error {
 		// not grow one entry per released row address over the process
 		// lifetime.
 		purgeDeadRows(s.raw)
+		purgeCapturedRowTombs(s.raw)
 		purgeDeadNodes(s.raw)
 		err = relErr // a row that could not be released is still outstanding
 	}

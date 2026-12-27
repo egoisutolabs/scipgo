@@ -76,16 +76,17 @@ pricing subproblems.
 Variable handles, and handles of constraints added globally, stay valid
 for the whole solve, not just the callback, and report an error rather
 than crashing once the transformed problem is gone. Two kinds of handle
-live shorter than that, and the binding does not track their release:
+live shorter than that unless you opt in:
 
 - a constraint added with `AddConsLocal` or `AddConsNode` belongs to its
   node and is freed with the subtree;
-- a `Row` is released once it leaves the LP and the cut pool.
+- an uncaptured `Row` is released once it leaves the LP and the cut pool.
 
 Use those only while SCIP still exposes them, that is during the callback
 that obtained them or while the tree and LP accessors list them, and keep
 stable data such as the constraint's definition for anything you need
-later.
+later. `Row.Capture` keeps a row alive until the matching `Release`, or
+until `FreeTransform` or `Free`; see [Tree and LP](../tree-and-lp.md#rows).
 
 A `Node` kept past the point where SCIP deletes it reports
 `RetcodeInvalidCall` (`node was deleted`) from every method. Processing a

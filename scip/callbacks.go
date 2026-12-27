@@ -167,6 +167,8 @@ func setCopyParent(target, source *C.SCIP) error {
 	// Its row pointers must not reach SCIPreleaseRow through the new instance.
 	discardRowsOfOwner(target)
 	purgeDeadRows(target)
+	purgeCapturedRowTombs(target)
+	dropRowLifeState(target)
 	purgeDeadNodes(target)
 	dropNodeState(target)
 	copyParents.Lock()
@@ -209,6 +211,8 @@ func copyDies(scip *C.SCIP) {
 	releaseRowsOfOwnerInc(scip, curInc)
 	discardRowsOfOwner(scip)
 	purgeDeadRows(scip)
+	purgeCapturedRowTombs(scip)
+	dropRowLifeState(scip)
 	purgeDeadNodes(scip)
 	dropNodeState(scip)
 }

@@ -121,7 +121,7 @@ func TestRowRelease(t *testing.T) {
 // a row the binding added is never tombstoned — SCIP holds its own capture
 // while it uses the row, and the handle stays inspectable, exactly as the
 // docs promise. (A cut SCIP filters away is freed by the add and its handle
-// is undetectably dead — the #20 handle-liveness gap, documented.)
+// is undetectably dead unless the handle was kept with Row.Capture.)
 func TestRetainedRowUsableAfterAdd(t *testing.T) {
 	model := mustRead(t, testModel(t).HideOutput().IncludeDefaultPlugins(), testFile("p0201.mps"))
 	defer model.Free()
