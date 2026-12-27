@@ -62,8 +62,8 @@ scipgo links against an installed SCIP 10 through cgo. Nothing is bundled.
 brew install scip
 
 # Ubuntu 22.04 (packages for other distributions on the SCIP releases page)
-wget https://github.com/scipopt/scip/releases/download/v10.0.2/scipoptsuite_10.0.2-1+jammy_amd64.deb
-sudo apt-get install -y ./scipoptsuite_10.0.2-1+jammy_amd64.deb
+wget https://github.com/scipopt/scip/releases/download/v10.1.1/scipoptsuite_10.1.1-1+jammy_amd64.deb
+sudo apt-get install -y ./scipoptsuite_10.1.1-1+jammy_amd64.deb
 
 go get github.com/egoisutolabs/scipgo/scip
 ```

@@ -46,6 +46,14 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Support SCIP 10.1.1. CI and the installation docs pin that release
+  (`scipoptsuite_10.1.1-1+jammy_amd64.deb` on Ubuntu 22.04). Header
+  enums, return codes, event masks and stage checks used by the binding
+  are unchanged from 10.0.2. `SCIPgetStatus` is now safe in the INIT
+  stage; the binding still treats a fresh model as `StatusUnknown`.
+  After a node limit past the root, SCIP 10.1.1 may leave the current
+  node LP infeasible, so reduced costs are reported only while that LP
+  is optimal.
 - The finalizer reports a leak before freeing a `Model` collected without
   `Free`. Step 2 of #24, which would make `Free` the only release path, is
   still planned separately.
