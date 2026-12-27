@@ -2,6 +2,15 @@ package scip
 
 /*
 #include "helpers.h"
+#include <scip/config.h>
+
+static int scipgo_headersDefineThreadSafe(void) {
+#ifdef SCIP_THREADSAFE
+	return 1;
+#else
+	return 0;
+#endif
+}
 */
 import "C"
 
@@ -18,4 +27,11 @@ import "C"
 // itself. See docs/lifecycle.md.
 func ThreadSafe() bool {
 	return C.scipgo_threadSafe() != 0
+}
+
+// threadSafeFromHeaders reports whether the SCIP headers used at build time
+// define SCIP_THREADSAFE. Tests compare it with ThreadSafe so a
+// THREADSAFE=OFF build is a valid result rather than a failure.
+func threadSafeFromHeaders() bool {
+	return C.scipgo_headersDefineThreadSafe() != 0
 }
