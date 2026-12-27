@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-26
+
 ### Added
 
 - A `Dockerfile` and `.dockerignore` that install Go 1.25 and SCIP 10.1.1
@@ -57,8 +59,6 @@ uses [Semantic Versioning](https://semver.org/).
   `NewPropagator` and `IncludePropagator`, and `TightenVarLb` /
   `TightenVarUb` for the bound changes a propagator applies.
   `PropResultDelayNode` reports a postponed node.
-- `Row.Release` and `TryRelease` for promptly releasing a binding-created
-  row that will not be added.
 - Char parameters: `SetCharParam`, `TrySetCharParam`, `CharParam` and
   `TryCharParam`. `SetParam` accepts a `byte`, or an ASCII rune when the
   parameter is a char, and `GetParam` accepts a `*byte`. A rune that does
@@ -133,13 +133,6 @@ uses [Semantic Versioning](https://semver.org/).
   (the focus node, its parent, open nodes passed to `Nodesel.Comp`)
   behave as before. Tombstones are purged at `FreeTransform` and
   instance teardown.
-- Release binding-owned row captures after adds and during teardown,
-  including rows created by sub-SCIP callbacks. Retained rows remain
-  inspectable through SCIP's own capture.
-- Verify copied instances with non-copied native identity markers so
-  same-root address reuse cannot release a previous copy's stale rows.
-- Apply full row liveness checks in `Row.Inner`, including after
-  `FreeTransform` or copy destruction purges release records.
 
 ## [0.3.0] - 2026-09-13
 
@@ -231,6 +224,7 @@ uses [Semantic Versioning](https://semver.org/).
   builders, the seven plugin kinds, probing and diving, the datastore,
   concurrent solving, and the example programs.
 
+[0.4.0]: https://github.com/egoisutolabs/scipgo/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/egoisutolabs/scipgo/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/egoisutolabs/scipgo/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/egoisutolabs/scipgo/compare/v0.1.0...v0.2.0
