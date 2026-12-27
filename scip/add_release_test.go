@@ -3,6 +3,7 @@ package scip
 import (
 	"bytes"
 	"errors"
+	"math/big"
 	"os"
 	"strings"
 	"syscall"
@@ -45,11 +46,13 @@ func captureFd2(t *testing.T, fn func()) string {
 	return buf.String()
 }
 
-// TestRefusedAddReleasesCreatedObjects makes SCIP refuse a new constraint and
-// a new variable in exact mode, then checks that Free prints no "not released"
-// warning and that the caller still sees the original errors.
+// TestRefusedAddReleasesCreatedObjects refuses a new constraint and a new
+// variable in exact mode, then checks that Free prints no "not released"
+// warning and that the caller still sees the original errors. Float adds
+// fail in the binding before C; exact adds after Solve are refused by SCIP
+// and must still release the capture they created.
 func TestRefusedAddReleasesCreatedObjects(t *testing.T) {
-	var consErr, varErr error
+	var consErr, varErr, lateConsErr, lateVarErr error
 	stderr := captureFd2(t, func() {
 		m := NewModel().EnableExactSolving().HideOutput().IncludeDefaultPlugins()
 		if _, err := m.ReadProb(testFile("simple.lp")); err != nil {
@@ -59,29 +62,40 @@ func TestRefusedAddReleasesCreatedObjects(t *testing.T) {
 		}
 		_, consErr = m.TryAddCons(m.Vars()[:1], []float64{1}, NegInfinity, 1, "extra")
 		_, varErr = m.TryAddVar(0, 1, 1, "y", VarTypeBinary)
+		orig := m.OrigVars()
+		m.Solve()
+		_, lateConsErr = m.TryAddConsExact(orig[:1], []*big.Rat{big.NewRat(1, 1)}, nil, big.NewRat(1, 1), "late")
+		_, lateVarErr = m.TryAddVarExact(big.NewRat(0, 1), big.NewRat(1, 1), big.NewRat(1, 1), "late", VarTypeBinary)
 		m.Free()
 	})
 
 	if consErr == nil {
-		t.Fatal("TryAddCons in exact mode succeeded, want SCIP_INVALIDDATA")
-	}
-	if got := consErr.Error(); got != "scip: AddCons in stage Problem: SCIP_INVALIDDATA (extra)" {
-		t.Fatalf("TryAddCons error = %q, want original SCIP_INVALIDDATA", got)
+		t.Fatal("TryAddCons in exact mode succeeded")
 	}
 	e := asError(t, consErr)
-	if e.Op != "AddCons" || e.Stage != StageProblem || !errors.Is(consErr, RetcodeInvalidData) || e.Detail != "extra" {
+	if e.Op != "AddCons" || e.Stage != StageProblem || !errors.Is(consErr, RetcodeInvalidCall) {
 		t.Fatalf("TryAddCons error fields = %+v", e)
+	}
+	if !strings.Contains(e.Detail, "TryAddConsExact") || !strings.Contains(e.Detail, "AddConsExact") {
+		t.Fatalf("TryAddCons detail %q should name the exact methods", e.Detail)
 	}
 
 	if varErr == nil {
-		t.Fatal("TryAddVar in exact mode succeeded, want SCIP_INVALIDDATA")
-	}
-	if got := varErr.Error(); got != "scip: AddVar in stage Problem: SCIP_INVALIDDATA (y)" {
-		t.Fatalf("TryAddVar error = %q, want original SCIP_INVALIDDATA", got)
+		t.Fatal("TryAddVar in exact mode succeeded")
 	}
 	e = asError(t, varErr)
-	if e.Op != "AddVar" || e.Stage != StageProblem || !errors.Is(varErr, RetcodeInvalidData) || e.Detail != "y" {
+	if e.Op != "AddVar" || e.Stage != StageProblem || !errors.Is(varErr, RetcodeInvalidCall) {
 		t.Fatalf("TryAddVar error fields = %+v", e)
+	}
+	if !strings.Contains(e.Detail, "TryAddVarExact") || !strings.Contains(e.Detail, "AddVarExact") {
+		t.Fatalf("TryAddVar detail %q should name the exact methods", e.Detail)
+	}
+
+	if lateConsErr == nil {
+		t.Fatal("TryAddConsExact after solve succeeded")
+	}
+	if lateVarErr == nil {
+		t.Fatal("TryAddVarExact after solve succeeded")
 	}
 
 	if strings.Contains(stderr, "not released") {

@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <scip/scip.h>
 #include <scip/scipdefplugins.h>
+#include <scip/rational.h>
 #include <scip/syncstore.h>
 #include <tpi/tpi.h>
 
@@ -92,6 +93,15 @@ int scipgo_threadSafe(void);
    the value into *str (free with free()); the caller parses it. */
 SCIP_RETCODE scipgo_solValExact(SCIP* scip, SCIP_SOL* sol, SCIP_VAR* var, char** str);
 SCIP_RETCODE scipgo_solOrigObjExact(SCIP* scip, SCIP_SOL* sol, char** str);
+
+/* Exact modeling: parse rational strings (NULL bound/side means infinity),
+   create the variable or exact-linear constraint, and leave it captured for
+   the caller to add. Temporary SCIP_RATIONAL values use buffer memory and
+   are freed on every path. On failure after capture the object is released. */
+SCIP_RETCODE scipgo_createVarExact(SCIP* scip, SCIP_VAR** var, const char* name,
+    const char* lb, const char* ub, const char* obj, SCIP_VARTYPE vartype);
+SCIP_RETCODE scipgo_createConsExactLinear(SCIP* scip, SCIP_CONS** cons, const char* name,
+    int nvars, SCIP_VAR** vars, const char** coefs, const char* lhs, const char* rhs);
 
 /* Reference count of an LP row. SCIP has no public getter; the binding uses
    this to tell whether dropping the last user capture freed the row. */

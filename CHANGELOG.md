@@ -8,6 +8,12 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Exact modeling from Go: `AddVarExact` / `TryAddVarExact` and
+  `AddConsExact` / `TryAddConsExact` take `*big.Rat` bounds, objective
+  coefficients, row coefficients and sides. A `nil` lower bound or
+  left-hand side is minus infinity; a `nil` upper bound or right-hand
+  side is plus infinity. `AddVar` and `AddCons` still take `float64` and,
+  in exact mode, fail with an error that names the exact methods.
 - `ThreadSafe` reports whether the SCIP this program was built against
   was compiled with `SCIP_THREADSAFE`. Parallel `Solve` calls on
   independent models need a thread-safe build; the binding adds no
