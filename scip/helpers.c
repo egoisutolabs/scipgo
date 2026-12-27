@@ -4,6 +4,7 @@
 #include "_cgo_export.h"
 #include "scip/message_default.h"
 #include "scip/struct_message.h"
+#include "scip/struct_lp.h"
 #include <scip/config.h>
 
 uintptr_t scipgo_branchruleId(SCIP_BRANCHRULE* branchrule) { return (uintptr_t)SCIPbranchruleGetData(branchrule); }
@@ -526,4 +527,9 @@ int scipgo_threadSafe(void)
 #else
     return 0;
 #endif
+}
+
+int scipgo_rowGetNUses(SCIP_ROW* row)
+{
+    return row == NULL ? 0 : row->nuses;
 }

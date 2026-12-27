@@ -102,6 +102,7 @@ func isCopyable(plugin any) bool {
 // look like another plugin of the old one, even under the same root.
 type copyEntry struct {
 	root   *C.SCIP
+	parent *C.SCIP // immediate source of this copy; root is the Go-owned origin
 	inc    uint64
 	marker string
 }
@@ -119,6 +120,41 @@ func rootScip(scip *C.SCIP) *C.SCIP {
 		return e.root
 	}
 	return scip
+}
+
+// copyHops returns how many copy steps separate ancestor from scip.
+// ancestor may be the Go-owned root or an intermediate copy. ok is false
+// when ancestor is not on scip's copy chain.
+func copyHops(ancestor, scip *C.SCIP) (int, bool) {
+	if ancestor == nil || scip == nil {
+		return 0, false
+	}
+	if ancestor == scip {
+		return 0, true
+	}
+	copyParents.Lock()
+	defer copyParents.Unlock()
+	hops := 0
+	cur := scip
+	for hops < 64 {
+		e, ok := copyParents.m[cur]
+		if !ok {
+			return 0, false
+		}
+		next := e.parent
+		if next == nil {
+			next = e.root
+		}
+		hops++
+		if next == ancestor {
+			return hops, true
+		}
+		if next == cur {
+			return 0, false
+		}
+		cur = next
+	}
+	return 0, false
 }
 
 func hasCopyMarker(target *C.SCIP, marker string) bool {
@@ -167,10 +203,13 @@ func setCopyParent(target, source *C.SCIP) error {
 	// Its row pointers must not reach SCIPreleaseRow through the new instance.
 	discardRowsOfOwner(target)
 	purgeDeadRows(target)
+	purgeCapturedRowTombs(target)
+	dropRowLifeState(target)
 	purgeDeadNodes(target)
 	dropNodeState(target)
+	forgetVarCopyNames(target)
 	copyParents.Lock()
-	copyParents.m[target] = copyEntry{root: root, inc: inc, marker: marker}
+	copyParents.m[target] = copyEntry{root: root, parent: source, inc: inc, marker: marker}
 	copyParents.Unlock()
 	return nil
 }
@@ -184,6 +223,7 @@ func copyIncarnation(scip *C.SCIP) uint64 {
 }
 
 func forgetCopy(scip *C.SCIP) {
+	forgetVarCopyNames(scip)
 	copyParents.Lock()
 	defer copyParents.Unlock()
 	delete(copyParents.m, scip)
@@ -209,6 +249,8 @@ func copyDies(scip *C.SCIP) {
 	releaseRowsOfOwnerInc(scip, curInc)
 	discardRowsOfOwner(scip)
 	purgeDeadRows(scip)
+	purgeCapturedRowTombs(scip)
+	dropRowLifeState(scip)
 	purgeDeadNodes(scip)
 	dropNodeState(scip)
 }
@@ -402,6 +444,7 @@ func includeResult(id uintptr, rc C.SCIP_RETCODE) error {
 //
 //export GoProbDelorig
 func GoProbDelorig(scip *C.SCIP) C.SCIP_RETCODE {
+	forgetVarCopyNames(scip)
 	if s := instanceOf(rootScip(scip)); s != nil {
 		s.newProblem()
 	}

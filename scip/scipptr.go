@@ -146,6 +146,7 @@ func newScip() (*Scip, error) {
 	s := &Scip{raw: scipPtr, createdAt: creationSite()}
 	forgetCopy(scipPtr)         // the address may have belonged to a freed sub-SCIP
 	discardRowsOfOwner(scipPtr) // its stale row entries are dangling: drop, never release
+	dropRowLifeState(scipPtr)   // ditto for captured-row tombstones of a previous occupant
 	dropNodeState(scipPtr)      // ditto for node-deletion tombstones of a previous occupant
 	instances.Lock()
 	instances.m[scipPtr] = weak.Make(s)
@@ -240,8 +241,9 @@ func (s *Scip) free() error {
 		}
 	}
 
-	// The binding's still-held row captures go before SCIPfree tears down
-	// the LP; a debug SCIP asserts if they outlive the instance.
+	// User captures and the binding's still-held row captures go before
+	// SCIPfree tears down the LP; a debug SCIP asserts if they outlive
+	// the instance.
 	if err := releaseRowsOfOwner(s.raw); err != nil && firstErr == nil {
 		firstErr = err
 	}
@@ -253,8 +255,11 @@ func (s *Scip) free() error {
 	// them, and the tombstones, like the copy teardown does.
 	discardRowsOfOwner(raw)
 	purgeDeadRows(raw)
+	purgeCapturedRowTombs(raw)
 	purgeDeadNodes(raw)
+	dropRowLifeState(raw)
 	dropNodeState(raw)
+	forgetVarCopyNames(raw)
 	// Drop panics stashed by plugin free callbacks: the raw pointer may be
 	// reused by a later SCIPcreate, which would otherwise rethrow them.
 	if ps := takePanics(s.raw); len(ps) > 0 && firstErr == nil {
@@ -420,6 +425,7 @@ func (s *Scip) createProb(name string) error {
 	defer freeCString(cn)
 	err := retcodeError(C.SCIPcreateProbBasic(s.raw, cn))
 	if err == nil {
+		forgetVarCopyNames(s.raw)
 		err = retcodeError(C.scipgo_watchProblem(s.raw)) // told when this problem is freed
 	}
 	return err
@@ -440,6 +446,7 @@ func (s *Scip) readProb(filename string) error {
 	// the problem stage was reached, so that free() releases a balanced
 	// number of references (mirrors russcip issue #281).
 	if C.SCIPgetStage(s.raw) == C.SCIP_STAGE_PROBLEM {
+		forgetVarCopyNames(s.raw)
 		if err := retcodeError(C.scipgo_watchProblem(s.raw)); err != nil && rc == C.SCIP_OKAY {
 			return err
 		}
@@ -483,6 +490,50 @@ func (s *Scip) findCons(name string) *C.SCIP_CONS {
 	cn := cString(name)
 	defer freeCString(cn)
 	return C.SCIPfindCons(s.raw, cn)
+}
+
+func (s *Scip) findVar(name string) *C.SCIP_VAR {
+	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	cn := cString(name)
+	defer freeCString(cn)
+	return C.SCIPfindVar(s.raw, cn)
+}
+
+func (s *Scip) varName(v *C.SCIP_VAR) string {
+	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	return goString(C.SCIPvarGetName(v))
+}
+
+func (s *Scip) transformedVar(v *C.SCIP_VAR) (*C.SCIP_VAR, error) {
+	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	var trans *C.SCIP_VAR
+	if err := retcodeError(C.SCIPgetTransformedVar(s.raw, v, &trans)); err != nil {
+		return nil, err
+	}
+	return trans, nil
+}
+
+// duplicateVarName returns a variable name that appears more than once in
+// the original or transformed problem, or "" if every name is unique.
+// SCIPfindVar returns one match silently when names collide, so VarCopyOf
+// refuses the lookup in that case.
+func (s *Scip) duplicateVarName() string {
+	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	seen := make(map[string]struct{})
+	scan := func(vars **C.SCIP_VAR, n int) string {
+		for i := 0; i < n; i++ {
+			name := goString(C.SCIPvarGetName(cVarAt(vars, i)))
+			if _, ok := seen[name]; ok {
+				return name
+			}
+			seen[name] = struct{}{}
+		}
+		return ""
+	}
+	if dup := scan(C.SCIPgetOrigVars(s.raw), int(C.SCIPgetNOrigVars(s.raw))); dup != "" {
+		return dup
+	}
+	return scan(C.SCIPgetVars(s.raw), int(C.SCIPgetNVars(s.raw)))
 }
 
 func (s *Scip) findHeur(name string) *C.SCIP_HEUR {
@@ -1022,6 +1073,87 @@ func (s *Scip) nLPIterations() int {
 
 // ------------------------------------------------------------- variables
 
+// dropVar releases varPtr and ignores a release failure so the caller still
+// sees the original error. SCIPreleaseVar clears the pointer it is given.
+func (s *Scip) dropVar(varPtr *C.SCIP_VAR) {
+	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	if varPtr != nil {
+		_ = C.SCIPreleaseVar(s.raw, &varPtr)
+	}
+}
+
+// dropCons releases cons and ignores a release failure so the caller still
+// sees the original error. SCIPreleaseCons clears the pointer it is given.
+func (s *Scip) dropCons(cons *C.SCIP_CONS) {
+	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	if cons != nil {
+		_ = C.SCIPreleaseCons(s.raw, &cons)
+	}
+}
+
+// varFailed releases varPtr and returns err unchanged.
+func (s *Scip) varFailed(varPtr *C.SCIP_VAR, err error) (*C.SCIP_VAR, error) {
+	s.dropVar(varPtr)
+	return nil, err
+}
+
+// consFailed releases cons and returns err unchanged.
+func (s *Scip) consFailed(cons *C.SCIP_CONS, err error) (*C.SCIP_CONS, error) {
+	s.dropCons(cons)
+	return nil, err
+}
+
+// addVar adds varPtr to the problem, and releases it if SCIP refuses it.
+// The original add error is returned even if the release also fails.
+func (s *Scip) addVar(varPtr *C.SCIP_VAR) error {
+	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	if err := retcodeError(C.SCIPaddVar(s.raw, varPtr)); err != nil {
+		s.dropVar(varPtr)
+		return err
+	}
+	return nil
+}
+
+// addPricedVar adds varPtr as a priced variable, and releases it if SCIP
+// refuses it. The original add error is returned even if the release also
+// fails.
+func (s *Scip) addPricedVar(varPtr *C.SCIP_VAR, score float64) error {
+	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	if err := retcodeError(C.SCIPaddPricedVar(s.raw, varPtr, C.double(score))); err != nil {
+		s.dropVar(varPtr)
+		return err
+	}
+	return nil
+}
+
+// addCons adds cons to the problem, and releases it if SCIP refuses it.
+// The original add error is returned even if the release also fails.
+func (s *Scip) addCons(cons *C.SCIP_CONS) (*C.SCIP_CONS, error) {
+	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	if err := retcodeError(C.SCIPaddCons(s.raw, cons)); err != nil {
+		return s.consFailed(cons, err)
+	}
+	return cons, nil
+}
+
+// addConsLocal adds cons locally, and releases it if SCIP refuses it.
+func (s *Scip) addConsLocal(cons *C.SCIP_CONS) (*C.SCIP_CONS, error) {
+	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	if err := retcodeError(C.SCIPaddConsLocal(s.raw, cons, nil)); err != nil {
+		return s.consFailed(cons, err)
+	}
+	return cons, nil
+}
+
+// addConsNode adds cons at node, and releases it if SCIP refuses it.
+func (s *Scip) addConsNode(node *C.SCIP_NODE, cons *C.SCIP_CONS) (*C.SCIP_CONS, error) {
+	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	if err := retcodeError(C.SCIPaddConsNode(s.raw, node, cons, nil)); err != nil {
+		return s.consFailed(cons, err)
+	}
+	return cons, nil
+}
+
 func (s *Scip) createVar(lb, ub, obj float64, name string, varType VarType) (*C.SCIP_VAR, error) {
 	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
@@ -1031,9 +1163,10 @@ func (s *Scip) createVar(lb, ub, obj float64, name string, varType VarType) (*C.
 		C.double(lb), C.double(ub), C.double(obj), varType.toC())); err != nil {
 		return nil, err
 	}
-	if err := retcodeError(C.SCIPaddVar(s.raw, varPtr)); err != nil {
+	if err := s.addVar(varPtr); err != nil {
 		return nil, err
 	}
+	forgetVarCopyNames(s.raw)
 	return varPtr, nil
 }
 
@@ -1046,14 +1179,15 @@ func (s *Scip) createVarSolving(lb, ub, obj float64, name string, varType VarTyp
 		C.double(lb), C.double(ub), C.double(obj), varType.toC())); err != nil {
 		return nil, err
 	}
-	if err := retcodeError(C.SCIPaddVar(s.raw, varPtr)); err != nil {
+	if err := s.addVar(varPtr); err != nil {
 		return nil, err
 	}
 	var transVar *C.SCIP_VAR
 	if err := retcodeError(C.SCIPgetTransformedVar(s.raw, varPtr, &transVar)); err != nil {
-		return nil, err
+		return s.varFailed(varPtr, err)
 	}
 	mustOK(C.SCIPreleaseVar(s.raw, &varPtr))
+	forgetVarCopyNames(s.raw)
 	return transVar, nil
 }
 
@@ -1067,14 +1201,15 @@ func (s *Scip) createPricedVar(lb, ub, obj float64, name string, varType VarType
 		return nil, err
 	}
 	// 1.0 is used as a default score for now
-	if err := retcodeError(C.SCIPaddPricedVar(s.raw, varPtr, 1.0)); err != nil {
+	if err := s.addPricedVar(varPtr, 1.0); err != nil {
 		return nil, err
 	}
 	var transVar *C.SCIP_VAR
 	if err := retcodeError(C.SCIPgetTransformedVar(s.raw, varPtr, &transVar)); err != nil {
-		return nil, err
+		return s.varFailed(varPtr, err)
 	}
 	mustOK(C.SCIPreleaseVar(s.raw, &varPtr))
+	forgetVarCopyNames(s.raw)
 	return transVar, nil
 }
 
@@ -1102,23 +1237,21 @@ func (s *Scip) createCons(node *Node, vars []Variable, coefs []float64, lhs, rhs
 	}
 	for i := range vars {
 		if err := retcodeError(C.SCIPaddCoefLinear(s.raw, cons, vars[i].raw, C.double(coefs[i]))); err != nil {
-			return nil, err
+			return s.consFailed(cons, err)
 		}
 	}
+	var err error
 	if local {
 		if node != nil {
-			if err := retcodeError(C.SCIPaddConsNode(s.raw, node.raw, cons, nil)); err != nil {
-				return nil, err
-			}
+			cons, err = s.addConsNode(node.raw, cons)
 		} else {
-			if err := retcodeError(C.SCIPaddConsLocal(s.raw, cons, nil)); err != nil {
-				return nil, err
-			}
+			cons, err = s.addConsLocal(cons)
 		}
 	} else {
-		if err := retcodeError(C.SCIPaddCons(s.raw, cons)); err != nil {
-			return nil, err
-		}
+		cons, err = s.addCons(cons)
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	if C.SCIPgetStage(s.raw) == C.SCIP_STAGE_SOLVING {
@@ -1141,10 +1274,10 @@ func (s *Scip) createConsSetPart(vars []Variable, name string) (*C.SCIP_CONS, er
 	}
 	for _, v := range vars {
 		if err := retcodeError(C.SCIPaddCoefSetppc(s.raw, cons, v.raw)); err != nil {
-			return nil, err
+			return s.consFailed(cons, err)
 		}
 	}
-	return cons, retcodeError(C.SCIPaddCons(s.raw, cons))
+	return s.addCons(cons)
 }
 
 func (s *Scip) createConsSetCover(vars []Variable, name string) (*C.SCIP_CONS, error) {
@@ -1157,10 +1290,10 @@ func (s *Scip) createConsSetCover(vars []Variable, name string) (*C.SCIP_CONS, e
 	}
 	for _, v := range vars {
 		if err := retcodeError(C.SCIPaddCoefSetppc(s.raw, cons, v.raw)); err != nil {
-			return nil, err
+			return s.consFailed(cons, err)
 		}
 	}
-	return cons, retcodeError(C.SCIPaddCons(s.raw, cons))
+	return s.addCons(cons)
 }
 
 func (s *Scip) createConsSetPack(vars []Variable, name string) (*C.SCIP_CONS, error) {
@@ -1173,10 +1306,10 @@ func (s *Scip) createConsSetPack(vars []Variable, name string) (*C.SCIP_CONS, er
 	}
 	for _, v := range vars {
 		if err := retcodeError(C.SCIPaddCoefSetppc(s.raw, cons, v.raw)); err != nil {
-			return nil, err
+			return s.consFailed(cons, err)
 		}
 	}
-	return cons, retcodeError(C.SCIPaddCons(s.raw, cons))
+	return s.addCons(cons)
 }
 
 func (s *Scip) createConsQuadratic(linVars []Variable, linCoefs []float64,
@@ -1197,7 +1330,7 @@ func (s *Scip) createConsQuadratic(linVars []Variable, linCoefs []float64,
 		C.double(lhs), C.double(rhs))); err != nil {
 		return nil, err
 	}
-	return cons, retcodeError(C.SCIPaddCons(s.raw, cons))
+	return s.addCons(cons)
 }
 
 // createConsNonlinear adds lhs <= expr + sum(linCoefs*linVars) <= rhs.
@@ -1219,10 +1352,10 @@ func (s *Scip) createConsNonlinear(expr Expr, linVars []Variable, linCoefs []flo
 	}
 	for i := range linVars {
 		if err := retcodeError(C.SCIPaddLinearVarNonlinear(s.raw, cons, linVars[i].raw, C.double(linCoefs[i]))); err != nil {
-			return nil, err
+			return s.consFailed(cons, err)
 		}
 	}
-	return cons, retcodeError(C.SCIPaddCons(s.raw, cons))
+	return s.addCons(cons)
 }
 
 func (s *Scip) createConsCardinality(vars []Variable, cardinality int, name string) (*C.SCIP_CONS, error) {
@@ -1235,13 +1368,13 @@ func (s *Scip) createConsCardinality(vars []Variable, cardinality int, name stri
 	}
 	for i, v := range vars {
 		if err := retcodeError(C.SCIPaddVarCardinality(s.raw, cons, v.raw, nil, C.double(float64(i)))); err != nil {
-			return nil, err
+			return s.consFailed(cons, err)
 		}
 	}
 	if err := retcodeError(C.SCIPchgCardvalCardinality(s.raw, cons, C.int(cardinality))); err != nil {
-		return nil, err
+		return s.consFailed(cons, err)
 	}
-	return cons, retcodeError(C.SCIPaddCons(s.raw, cons))
+	return s.addCons(cons)
 }
 
 func (s *Scip) createConsIndicator(binVar Variable, vars []Variable, coefs []float64, rhs float64, name string) (*C.SCIP_CONS, error) {
@@ -1256,7 +1389,7 @@ func (s *Scip) createConsIndicator(binVar Variable, vars []Variable, coefs []flo
 		C.int(len(vars)), cVarSlice(vars), cDoubleSlice(coefs), C.double(rhs))); err != nil {
 		return nil, err
 	}
-	return cons, retcodeError(C.SCIPaddCons(s.raw, cons))
+	return s.addCons(cons)
 }
 
 func (s *Scip) createConsSOS1(vars []Variable, weights []float64, name string) (*C.SCIP_CONS, error) {
@@ -1277,7 +1410,7 @@ func (s *Scip) createConsSOS1(vars []Variable, weights []float64, name string) (
 		C.int(len(vars)), cVarSlice(vars), cDoubleSlice(weights))); err != nil {
 		return nil, err
 	}
-	return cons, retcodeError(C.SCIPaddCons(s.raw, cons))
+	return s.addCons(cons)
 }
 
 func (s *Scip) nodeGetNAddedConss(n Node) int {
@@ -1515,16 +1648,19 @@ func (s *Scip) addRow(row Row, forceCut bool) (bool, error) {
 
 func (s *Scip) freeTransform() error {
 	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
-	// Rows created and never added are the binding's to release before the
-	// transformed problem — and the LP holding its captures — goes away.
+	// User captures and rows created but never added are the binding's to
+	// release before the transformed problem — and the LP holding its
+	// captures — goes away.
 	relErr := releaseRowsOfOwner(s.raw)
 	err := retcodeError(C.SCIPfreeTransform(s.raw))
 	if err == nil {
+		forgetVarCopyNames(s.raw)
 		s.root().transGen++ // every transformed handle is now dead
 		// ... and stronger than any tombstone: purge them so the map does
 		// not grow one entry per released row address over the process
 		// lifetime.
 		purgeDeadRows(s.raw)
+		purgeCapturedRowTombs(s.raw)
 		purgeDeadNodes(s.raw)
 		err = relErr // a row that could not be released is still outstanding
 	}

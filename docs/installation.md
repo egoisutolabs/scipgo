@@ -29,7 +29,7 @@ The SCIP Optimization Suite publishes Debian and Ubuntu packages with every
 release. This is what the project's CI uses:
 
 ```bash
-SCIP_VERSION=10.0.2
+SCIP_VERSION=10.1.1
 wget https://github.com/scipopt/scip/releases/download/v${SCIP_VERSION}/scipoptsuite_${SCIP_VERSION}-1+jammy_amd64.deb
 sudo apt-get install -y ./scipoptsuite_${SCIP_VERSION}-1+jammy_amd64.deb
 go get github.com/egoisutolabs/scipgo/scip
@@ -38,8 +38,8 @@ go get github.com/egoisutolabs/scipgo/scip
 The package installs into `/usr`, which the default cgo flags already search.
 Pick the package matching your distribution from the
 [SCIP releases page](https://github.com/scipopt/scip/releases): there are
-`.deb` packages for Ubuntu 22.04 and 24.04 and for Debian bullseye,
-bookworm and trixie, on amd64 and, for the Debian ones, arm64 and armhf,
+`.deb` packages for Ubuntu 22.04, 24.04 and 26.04 and for Debian bookworm
+and trixie, on amd64 and, for the Debian ones, arm64 and armhf,
 plus generic Linux tarballs for glibc 2.28 and 2.34 that unpack into a
 prefix of your choice (see the next section for pointing cgo at it).
 
@@ -48,7 +48,7 @@ prefix of your choice (see the next section for pointing cgo at it).
 If no package fits, build the suite as a shared library and install it:
 
 ```bash
-tar xf scipoptsuite-10.0.2.tgz && cd scipoptsuite-10.0.2
+tar xf scipoptsuite-10.1.1.tgz && cd scipoptsuite-10.1.1
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DSHARED=ON -DTHREADSAFE=ON -DCMAKE_INSTALL_PREFIX=/opt/scip
 cmake --build build --parallel
 sudo cmake --install build
@@ -102,7 +102,7 @@ func main() {
 A minimal image for a service that uses scipgo:
 
 ```dockerfile
-ARG SCIP_VERSION=10.0.2
+ARG SCIP_VERSION=10.1.1
 
 FROM golang:1.25-bookworm AS build
 ARG SCIP_VERSION

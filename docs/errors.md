@@ -151,6 +151,10 @@ always detected:
   `RetcodeInvalidData`.
 - The zero value of a handle type, such as the `Variable` a failed lookup
   returns, reports `RetcodeInvalidData`.
+- A `Row` whose last capture the binding dropped — `Row.Release` of a
+  never-added row, or the last `Release` of an explicit `Row.Capture` that
+  was keeping the row alive — reports `RetcodeInvalidCall` (`row was
+  released`).
 
 Handles minted inside a plugin callback are bound to the model the
 callback ran on, and die with it. A handle from a sub-SCIP copy (a

@@ -45,7 +45,7 @@ func queryCalls(m Model) map[string]func() {
 		"Eventhdlrs": func() { m.Eventhdlrs() }, "FindEventhdlr": func() { m.FindEventhdlr("x") },
 		"Propagators": func() { m.Propagators() }, "FindPropagator": func() { m.FindPropagator("x") },
 		"BestNode": func() { m.BestNode() }, "Leaves": func() { m.Leaves() }, "InProbing": func() { InProbing(m) },
-		"InDive": func() { InDive(m) },
+		"InDive": func() { InDive(m) }, "VarCopyOf": func() { m.VarCopyOf(Variable{}) },
 	}
 }
 
