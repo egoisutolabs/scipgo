@@ -7,7 +7,6 @@ import "C"
 
 import (
 	"fmt"
-	"runtime"
 	"strings"
 )
 
@@ -243,7 +242,6 @@ func (h EventhdlrPlugin) Inner() *C.SCIP_EVENTHDLR { return h.raw }
 
 // Name returns the name of the event handler.
 func (h EventhdlrPlugin) Name() string {
-	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	h.live("EventhdlrPlugin.Name")
 	return goString(C.SCIPeventhdlrGetName(h.raw))
 }
@@ -303,7 +301,6 @@ func (e Event) Row() (Row, bool) {
 // during the same Solve call. The binding drops every outstanding variable
 // catch when the solve finally exits.
 func (h EventhdlrPlugin) TryCatchVarEvent(v Variable, mask EventMask) error {
-	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := h.checkCatchReady("CatchVarEvent"); err != nil {
 		return err
 	}
@@ -331,7 +328,6 @@ func (h EventhdlrPlugin) CatchVarEvent(v Variable, mask EventMask) {
 // TryDropVarEvent stops delivering events in mask for v to this handler.
 // mask must match a catch this handler still holds on v.
 func (h EventhdlrPlugin) TryDropVarEvent(v Variable, mask EventMask) error {
-	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := h.checkCatchReady("DropVarEvent"); err != nil {
 		return err
 	}
@@ -365,7 +361,6 @@ func (h EventhdlrPlugin) DropVarEvent(v Variable, mask EventMask) {
 // internal restart before SCIP frees the LP rows, and forgets a catch
 // whose row SCIP frees earlier.
 func (h EventhdlrPlugin) TryCatchRowEvent(r Row, mask EventMask) error {
-	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := h.checkCatchReady("CatchRowEvent"); err != nil {
 		return err
 	}
@@ -393,7 +388,6 @@ func (h EventhdlrPlugin) CatchRowEvent(r Row, mask EventMask) {
 // TryDropRowEvent stops delivering events in mask for r to this handler.
 // mask must match a catch this handler still holds on r.
 func (h EventhdlrPlugin) TryDropRowEvent(r Row, mask EventMask) error {
-	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := h.checkCatchReady("DropRowEvent"); err != nil {
 		return err
 	}
@@ -422,7 +416,6 @@ func (h EventhdlrPlugin) DropRowEvent(r Row, mask EventMask) {
 }
 
 func (h EventhdlrPlugin) checkCatchReady(op string) error {
-	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if e := handleErr(op, "EventhdlrPlugin", h.raw != nil, h.scip, genNone, true, nil); e != nil {
 		return e
 	}
@@ -471,7 +464,6 @@ func (h EventhdlrPlugin) checkCatchMask(op string, mask, allowed EventMask, kind
 }
 
 func (h EventhdlrPlugin) catchErr(op string, rc Retcode, detail string) error {
-	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	stage := StageFree
 	if h.scip != nil {
 		stage = h.scip.stage()

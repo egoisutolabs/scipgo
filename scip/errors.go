@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"runtime"
 )
 
 // Stage is a SCIP solving stage, as reported by Model.Stage and carried by
@@ -46,7 +45,6 @@ func (s Stage) String() string {
 
 // stage reads the instance's current stage; a freed instance reports StageFree.
 func (s *Scip) stage() Stage {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if !s.alive() {
 		return StageFree
 	}
@@ -55,7 +53,6 @@ func (s *Scip) stage() Stage {
 
 // Stage returns the current SCIP stage of the model.
 func (m Model) Stage() Stage {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return m.scip.stage()
 }
 
@@ -171,7 +168,7 @@ func joinDetail(a, b string) string {
 // or Free.
 //
 // Liveness is judged by instance identity (Scip.root), so handles minted
-// inside callbacks with a weak wrapper die with their owner. Ownership is
+// inside callbacks die with their owner. Ownership is
 // judged by raw instance: a top-level callback handle shares its owner's
 // pointer and is accepted, while a handle from a sub-SCIP copy (a Copyable
 // plugin running in an LNS heuristic or a concurrent worker) has the same
@@ -192,7 +189,6 @@ func handleErr(op, what string, raw bool, owner *Scip, gen uint64, orig bool, m 
 	// foreign handle's owner is not pinned by the receiving method, so a
 	// second resolution could find it collected in between.
 	r, ok := owner.rootAlive()
-	defer runtime.KeepAlive(r)
 	switch {
 	case !ok:
 		return &Error{Op: op, Stage: StageFree, Retcode: RetcodeInvalidCall, Detail: what + " belongs to a freed model"}
@@ -282,7 +278,6 @@ func (m Model) call(op string, rc C.SCIP_RETCODE) error {
 // LP can exist while its solution is stale or invalid (after a bound,
 // objective or row change and before the next solve).
 func (s *Scip) lpSolved() bool {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return stagesSolving.has(s.stage()) &&
 		C.SCIPhasCurrentNodeLP(s.raw) != 0 &&
 		C.SCIPgetLPSolstat(s.raw) == C.SCIP_LPSOLSTAT_OPTIMAL

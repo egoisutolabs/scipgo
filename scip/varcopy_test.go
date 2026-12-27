@@ -127,7 +127,7 @@ func TestVarCopyOfLookupOnCopiedProblem(t *testing.T) {
 		t.Fatalf("copy is missing transformed name %q", trans.Name())
 	}
 
-	copyModel := Model{scip: weakScip(target.scip.raw)}
+	copyModel := Model{scip: callbackScip(target.scip.raw)}
 	if err := setCopyParent(target.scip.raw, source.scip.raw); err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestVarCopyOfLookupOnCopiedProblem(t *testing.T) {
 	}
 
 	target = target.Solve()
-	copyModel = Model{scip: weakScip(target.scip.raw)}
+	copyModel = Model{scip: callbackScip(target.scip.raw)}
 	got, ok, err := copyModel.TryVarCopyOf(x1)
 	if err != nil || !ok {
 		t.Fatalf("TryVarCopyOf original handle: %v %v", ok, err)
@@ -172,7 +172,7 @@ func TestVarCopyOfOriginalNameFallback(t *testing.T) {
 	target.AddCons([]Variable{copied, target.Vars()[1]}, []float64{2, 1}, NegInfinity, 100, "c1")
 	target = target.Solve()
 
-	copyModel := Model{scip: weakScip(target.scip.raw)}
+	copyModel := Model{scip: callbackScip(target.scip.raw)}
 	got, ok, err := copyModel.TryVarCopyOf(x1)
 	if err != nil || !ok {
 		t.Fatalf("original-name fallback: ok=%v err=%v", ok, err)
@@ -194,7 +194,7 @@ func TestVarCopyOfMissingVariable(t *testing.T) {
 	target.AddCons([]Variable{y}, []float64{1}, 0, 1, "c")
 	target = target.Solve()
 
-	copyModel := Model{scip: weakScip(target.scip.raw)}
+	copyModel := Model{scip: callbackScip(target.scip.raw)}
 	got, ok, err := copyModel.TryVarCopyOf(x1)
 	if err != nil {
 		t.Fatal(err)
@@ -219,7 +219,7 @@ func TestVarCopyOfDuplicateNames(t *testing.T) {
 	target.AddCons([]Variable{a}, []float64{1}, 0, 1, "c")
 	target = target.Solve()
 
-	copyModel := Model{scip: weakScip(target.scip.raw)}
+	copyModel := Model{scip: callbackScip(target.scip.raw)}
 	_, _, err := copyModel.TryVarCopyOf(x)
 	if !errors.Is(err, RetcodeInvalidData) {
 		t.Fatalf("duplicate names: %v", err)
@@ -237,7 +237,7 @@ func TestVarCopyOfDuplicateNames(t *testing.T) {
 
 	target = target.FreeTransform()
 	target = target.Solve()
-	copyModel = Model{scip: weakScip(target.scip.raw)}
+	copyModel = Model{scip: callbackScip(target.scip.raw)}
 	_, _, err = copyModel.TryVarCopyOf(x)
 	if !errors.Is(err, RetcodeInvalidData) {
 		t.Fatalf("duplicate names after FreeTransform: %v", err)
@@ -389,7 +389,7 @@ func TestVarCopyOfNestedTransformedCopies(t *testing.T) {
 	copy1 := testModel(t).HideOutput()
 	copySCIP(t, solved, copy1)
 	copy1 = copy1.Solve()
-	mid, ok, err := Model{scip: weakScip(copy1.scip.raw)}.TryVarCopyOf(x1)
+	mid, ok, err := Model{scip: callbackScip(copy1.scip.raw)}.TryVarCopyOf(x1)
 	if err != nil || !ok {
 		t.Fatalf("copy1 lookup: ok=%v err=%v", ok, err)
 	}
@@ -411,7 +411,7 @@ func TestVarCopyOfNestedTransformedCopies(t *testing.T) {
 	}
 
 	copy2 = copy2.Solve()
-	nested := Model{scip: weakScip(copy2.scip.raw)}
+	nested := Model{scip: callbackScip(copy2.scip.raw)}
 	got, ok, err := nested.TryVarCopyOf(x1)
 	if err != nil || !ok {
 		t.Fatalf("nested lookup of root variable: ok=%v err=%v", ok, err)

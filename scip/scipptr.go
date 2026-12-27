@@ -19,17 +19,23 @@ import (
 // Scip wraps a raw SCIP instance pointer, mirroring the Rust ScipPtr type.
 // It is internal to the package; users interact with Model[Stage] instead.
 type Scip struct {
-	raw  *C.SCIP
-	weak bool
-	// owner is the strong instance a weak (callback) wrapper stands for, so
-	// liveness is judged by instance identity, not by a pointer that is
-	// never cleared and may be reused by a later SCIPcreate. It is held
-	// weakly: a plugin that stores a callback handle must not root the model
-	// through the plugin registry. copyInc identifies the sub-SCIP incarnation
-	// a copy wrapper was minted in, so a later copy at the same address does
-	// not revive it.
-	owner   weak.Pointer[Scip]
+	raw *C.SCIP
+	// owner is the strong instance a callback or sub-SCIP wrapper stands for,
+	// so liveness is judged by instance identity, not by a pointer that is
+	// never cleared and may be reused by a later SCIPcreate. Handles and
+	// callback Models hold this owner strongly: a retained handle keeps the
+	// instance reachable until Model.Free. copyInc identifies the sub-SCIP
+	// incarnation a copy wrapper was minted in, so a later copy at the same
+	// address does not revive it.
+	owner   *Scip
 	copyInc uint64
+	// cbSelf is the callback wrapper for this instance; cbCopies caches
+	// wrappers for live sub-SCIP copies keyed by the copy's raw pointer.
+	// copyDies drops a copy's entry when that copy is destroyed. Both
+	// live on the strong owner so plugin callbacks reuse one wrapper
+	// without the plugin registry rooting the model.
+	cbSelf   *Scip
+	cbCopies map[*C.SCIP]*Scip
 	// transGen counts FreeTransform calls; handles into the transformed
 	// problem record it at creation and are dead once it moves on. probGen
 	// counts problem replacements (CreateProb, ReadProb), which kill every
@@ -38,8 +44,7 @@ type Scip struct {
 	probGen  uint64
 	// logSink is the strong reference to the currently installed log sink;
 	// the global registry holds it only weakly, so a callback capturing its
-	// Model cannot root the model through the registry and block its
-	// finalizer.
+	// Model cannot root the model through an immortal map after Free.
 	logSink *logSink
 	// stopFlag is the Go-side half of Interrupt: set by a caller that wants
 	// the solve stopped, relayed to concurrent workers and sub-SCIPs by the
@@ -60,51 +65,84 @@ type Scip struct {
 	mu                 sync.Mutex
 	freed              atomic.Bool
 	// createdAt is the user file:line that allocated this instance, reported
-	// if the finalizer has to free it because Free was never called.
+	// if the instance is collected without Free.
 	createdAt string
+	// leak is a separate object with the finalizer. Caching callback
+	// wrappers on Scip makes an owner <-> wrapper cycle; a finalizer on
+	// Scip itself would keep that cycle alive forever.
+	leak *leakWatch
 }
 
-// instances maps every live strong instance by its raw pointer, so weak
-// wrappers created inside callbacks can find the owner they belong to. The
-// values are weak pointers: a strong reference here would keep every model
-// reachable forever and its finalizer would never run.
+// leakWatch reports a model collected without Free. It must not point back
+// at Scip, or the callback-wrapper cycle could not be collected.
+type leakWatch struct {
+	site string
+	raw  *C.SCIP
+	done atomic.Bool
+}
+
+func (l *leakWatch) report() {
+	if l == nil || l.done.Load() {
+		return
+	}
+	if l.raw != nil {
+		instances.Lock()
+		delete(instances.m, l.raw)
+		instances.Unlock()
+	}
+	reportLeak(l.site)
+}
+
+func (l *leakWatch) disarm() {
+	if l == nil {
+		return
+	}
+	l.done.Store(true)
+	runtime.SetFinalizer(l, nil)
+}
+
+// instances maps every live strong instance by its raw pointer, so C
+// callbacks that only receive a raw SCIP pointer can find the Go owner.
+// The values are weak pointers: a strong reference here would keep every
+// model reachable forever, and a dropped model could never be reported as
+// a leak. Handles and callback Models hold the owner strongly themselves.
 var instances = struct {
 	sync.Mutex
 	m map[*C.SCIP]weak.Pointer[Scip]
 }{m: make(map[*C.SCIP]weak.Pointer[Scip])}
 
 func instanceOf(raw *C.SCIP) *Scip {
-	wp, _ := instanceWeak(raw)
-	return wp.Value()
-}
-
-func instanceWeak(raw *C.SCIP) (weak.Pointer[Scip], bool) {
 	instances.Lock()
 	defer instances.Unlock()
-	wp, ok := instances.m[raw]
-	return wp, ok
+	return instances.m[raw].Value()
 }
 
-// root returns the strong instance behind s: itself, or a weak wrapper's
-// owner, which is nil once that owner has been collected.
+// root returns the strong instance behind s: itself, or a callback
+// wrapper's owner.
 func (s *Scip) root() *Scip {
-	if s != nil && s.weak {
-		return s.owner.Value()
+	if s != nil && s.owner != nil {
+		return s.owner
 	}
 	return s
 }
 
+// callback reports whether s is a wrapper handed to a plugin callback
+// rather than the user-owned instance.
+func (s *Scip) callback() bool {
+	return s != nil && s.owner != nil
+}
+
 // rootAlive resolves the strong instance behind s exactly once and reports
-// whether it is alive: a weak wrapper is alive while its owner is and, for
-// a sub-SCIP copy, while SCIP has not freed that copy (its plugins' free
-// callbacks drop it from copyParents). Callers that go on to use the
+// whether it is alive: a callback wrapper is alive while its owner is and,
+// for a sub-SCIP copy, while SCIP has not freed that copy (its plugins'
+// free callbacks drop it from copyParents). Callers that go on to use the
 // instance must hold the returned pointer, not resolve again.
 func (s *Scip) rootAlive() (*Scip, bool) {
 	r := s.root()
 	if r == nil || r.raw == nil || r.freed.Load() {
 		return r, false
 	}
-	if s.weak && s.raw != r.raw && copyIncarnation(s.raw) != s.copyInc {
+	if s.owner != nil && s.raw != r.raw && copyIncarnation(s.raw) != s.copyInc {
 		return r, false // the sub-SCIP this wrapper was minted in is gone
 	}
 	return r, true
@@ -136,8 +174,8 @@ func (s *Scip) newProblem() {
 	r.transGen++
 }
 
-// newScip creates a new SCIP instance and registers a finalizer that frees it
-// when it becomes unreachable (mirroring the Rust Drop impl).
+// newScip creates a new SCIP instance and registers a finalizer that reports
+// a leak if the instance is collected without Free.
 func newScip() (*Scip, error) {
 	var scipPtr *C.SCIP
 	if err := retcodeError(C.SCIPcreate(&scipPtr)); err != nil {
@@ -163,7 +201,8 @@ func newScip() (*Scip, error) {
 	instances.Lock()
 	instances.m[scipPtr] = weak.Make(s)
 	instances.Unlock()
-	runtime.SetFinalizer(s, (*Scip).release)
+	s.leak = &leakWatch{site: s.createdAt, raw: scipPtr}
+	runtime.SetFinalizer(s.leak, (*leakWatch).report)
 	// Node handles are reachable without a Go plugin: after a solve that
 	// stops on a limit the stage is still Solving, and Leaves, Children,
 	// Siblings and BestNode return live nodes. The NODEDELETE tracker
@@ -176,38 +215,17 @@ func newScip() (*Scip, error) {
 	return s, nil
 }
 
-// release finalizes the Scip, releasing all captured objects and freeing the
-// SCIP instance (unless weak). A strong instance collected without Free is
-// reported as a leak, then still freed.
-func (s *Scip) release() {
-	leaked := s != nil && !s.weak && !s.freed.Load()
-	site := ""
-	if leaked {
-		site = s.createdAt
-	}
-	// Always free, even if the leak hook panics. Recover around free so a
-	// failure there cannot escape the finalizer; a panicking leak hook is
-	// left unrecovered so a test suite fails loudly on leaks.
-	defer func() {
-		defer func() { _ = recover() }()
-		_ = s.free()
-	}()
-	if leaked {
-		reportLeak(site)
-	}
-}
-
 // free releases the instance; it keeps going past individual release
 // failures so SCIPfree always runs, and returns the first error seen.
 func (s *Scip) free() error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	s.mu.Lock()
-	if s.freed.Load() || s.weak {
+	if s.freed.Load() || s.owner != nil {
 		s.mu.Unlock()
 		return nil
 	}
 	s.freed.Store(true)
 	s.mu.Unlock()
+	s.leak.disarm()
 	instances.Lock()
 	delete(instances.m, s.raw)
 	instances.Unlock()
@@ -282,6 +300,9 @@ func (s *Scip) free() error {
 	// sink; drop the strong reference so a callback that captured the Model
 	// does not keep it (and everything the callback closes over) alive.
 	s.logSink = nil
+	s.cbSelf = nil
+	s.cbCopies = nil
+	s.leak = nil
 	s.raw = nil
 	return firstErr
 }
@@ -289,14 +310,12 @@ func (s *Scip) free() error {
 // ------------------------------------------------------------- parameters
 
 func (s *Scip) setStrParam(param, value string) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cp, cv := cString(param), cString(value)
 	defer func() { freeCString(cp); freeCString(cv) }()
 	return retcodeError(C.SCIPsetStringParam(s.raw, cp, cv))
 }
 
 func (s *Scip) strParam(param string) (string, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cp := cString(param)
 	defer freeCString(cp)
 	var value *C.char
@@ -307,7 +326,6 @@ func (s *Scip) strParam(param string) (string, error) {
 }
 
 func (s *Scip) setBoolParam(param string, value bool) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cp := cString(param)
 	defer freeCString(cp)
 	var v C.uint
@@ -318,7 +336,6 @@ func (s *Scip) setBoolParam(param string, value bool) error {
 }
 
 func (s *Scip) boolParam(param string) (bool, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cp := cString(param)
 	defer freeCString(cp)
 	var value C.uint
@@ -329,14 +346,12 @@ func (s *Scip) boolParam(param string) (bool, error) {
 }
 
 func (s *Scip) setIntParam(param string, value int32) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cp := cString(param)
 	defer freeCString(cp)
 	return retcodeError(C.SCIPsetIntParam(s.raw, cp, C.int(value)))
 }
 
 func (s *Scip) intParam(param string) (int32, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cp := cString(param)
 	defer freeCString(cp)
 	var value C.int
@@ -347,14 +362,12 @@ func (s *Scip) intParam(param string) (int32, error) {
 }
 
 func (s *Scip) setLongintParam(param string, value int64) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cp := cString(param)
 	defer freeCString(cp)
 	return retcodeError(C.SCIPsetLongintParam(s.raw, cp, C.longlong(value)))
 }
 
 func (s *Scip) longintParam(param string) (int64, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cp := cString(param)
 	defer freeCString(cp)
 	var value C.longlong
@@ -365,14 +378,12 @@ func (s *Scip) longintParam(param string) (int64, error) {
 }
 
 func (s *Scip) setRealParam(param string, value float64) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cp := cString(param)
 	defer freeCString(cp)
 	return retcodeError(C.SCIPsetRealParam(s.raw, cp, C.double(value)))
 }
 
 func (s *Scip) realParam(param string) (float64, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cp := cString(param)
 	defer freeCString(cp)
 	var value C.double
@@ -383,14 +394,12 @@ func (s *Scip) realParam(param string) (float64, error) {
 }
 
 func (s *Scip) setCharParam(param string, value byte) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cp := cString(param)
 	defer freeCString(cp)
 	return retcodeError(C.SCIPsetCharParam(s.raw, cp, C.char(value)))
 }
 
 func (s *Scip) charParam(param string) (byte, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cp := cString(param)
 	defer freeCString(cp)
 	var value C.char
@@ -404,7 +413,6 @@ func (s *Scip) charParam(param string) (byte, error) {
 // name is false; the caller reports that through the setter it would have
 // used. The caller must have checked that the instance is alive.
 func (s *Scip) isCharParam(name string) bool {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cp := cString(name)
 	defer freeCString(cp)
 	p := C.SCIPgetParam(s.raw, cp)
@@ -415,24 +423,20 @@ func (s *Scip) isCharParam(name string) bool {
 }
 
 func (s *Scip) setPresolving(setting ParamSetting) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return retcodeError(C.SCIPsetPresolving(s.raw, setting.toC(), 1))
 }
 
 func (s *Scip) setSeparating(setting ParamSetting) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return retcodeError(C.SCIPsetSeparating(s.raw, setting.toC(), 1))
 }
 
 func (s *Scip) setHeuristics(setting ParamSetting) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return retcodeError(C.SCIPsetHeuristics(s.raw, setting.toC(), 1))
 }
 
 // ------------------------------------------------------------- lifecycle
 
 func (s *Scip) createProb(name string) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	err := retcodeError(C.SCIPcreateProbBasic(s.raw, cn))
@@ -444,7 +448,6 @@ func (s *Scip) createProb(name string) error {
 }
 
 func (s *Scip) readProb(filename string) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cf := cString(filename)
 	defer freeCString(cf)
 	// A reader replaces the problem by calling SCIPcreateProb, possibly before
@@ -478,46 +481,38 @@ func (s *Scip) readProb(filename string) error {
 }
 
 func (s *Scip) setObjSense(sense ObjSense) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return retcodeError(C.SCIPsetObjsense(s.raw, sense.toC()))
 }
 
 func (s *Scip) setObjIntegral() error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return retcodeError(C.SCIPsetObjIntegral(s.raw))
 }
 
 func (s *Scip) nVars() int {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return int(C.SCIPgetNVars(s.raw))
 }
 
 func (s *Scip) nConss() int {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return int(C.SCIPgetNConss(s.raw))
 }
 
 func (s *Scip) findCons(name string) *C.SCIP_CONS {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	return C.SCIPfindCons(s.raw, cn)
 }
 
 func (s *Scip) findVar(name string) *C.SCIP_VAR {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	return C.SCIPfindVar(s.raw, cn)
 }
 
 func (s *Scip) varName(v *C.SCIP_VAR) string {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return goString(C.SCIPvarGetName(v))
 }
 
 func (s *Scip) transformedVar(v *C.SCIP_VAR) (*C.SCIP_VAR, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	var trans *C.SCIP_VAR
 	if err := retcodeError(C.SCIPgetTransformedVar(s.raw, v, &trans)); err != nil {
 		return nil, err
@@ -530,7 +525,6 @@ func (s *Scip) transformedVar(v *C.SCIP_VAR) (*C.SCIP_VAR, error) {
 // SCIPfindVar returns one match silently when names collide, so VarCopyOf
 // refuses the lookup in that case.
 func (s *Scip) duplicateVarName() string {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	seen := make(map[string]struct{})
 	scan := func(vars **C.SCIP_VAR, n int) string {
 		for i := 0; i < n; i++ {
@@ -549,70 +543,60 @@ func (s *Scip) duplicateVarName() string {
 }
 
 func (s *Scip) findHeur(name string) *C.SCIP_HEUR {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	return C.SCIPfindHeur(s.raw, cn)
 }
 
 func (s *Scip) findSepa(name string) *C.SCIP_SEPA {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	return C.SCIPfindSepa(s.raw, cn)
 }
 
 func (s *Scip) findPresol(name string) *C.SCIP_PRESOL {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	return C.SCIPfindPresol(s.raw, cn)
 }
 
 func (s *Scip) findNodesel(name string) *C.SCIP_NODESEL {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	return C.SCIPfindNodesel(s.raw, cn)
 }
 
 func (s *Scip) findBranchrule(name string) *C.SCIP_BRANCHRULE {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	return C.SCIPfindBranchrule(s.raw, cn)
 }
 
 func (s *Scip) findPricer(name string) *C.SCIP_PRICER {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	return C.SCIPfindPricer(s.raw, cn)
 }
 
 func (s *Scip) findConshdlr(name string) *C.SCIP_CONSHDLR {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	return C.SCIPfindConshdlr(s.raw, cn)
 }
 
 func (s *Scip) findEventhdlr(name string) *C.SCIP_EVENTHDLR {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	return C.SCIPfindEventhdlr(s.raw, cn)
 }
 
 func (s *Scip) findProp(name string) *C.SCIP_PROP {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	return C.SCIPfindProp(s.raw, cn)
 }
 
 func (s *Scip) getTransformedCons(c Constraint) (*C.SCIP_CONS, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	var transformed *C.SCIP_CONS
 	if err := retcodeError(C.SCIPgetTransformedCons(s.raw, c.raw, &transformed)); err != nil {
 		return nil, err
@@ -621,7 +605,6 @@ func (s *Scip) getTransformedCons(c Constraint) (*C.SCIP_CONS, error) {
 }
 
 func (s *Scip) status() Status {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	// Since SCIP 10, SCIPgetStatus dereferences scip->stat, which is not
 	// allocated before a problem is created (the INIT stage).
 	if C.SCIPgetStage(s.raw) == C.SCIP_STAGE_INIT {
@@ -631,12 +614,10 @@ func (s *Scip) status() Status {
 }
 
 func (s *Scip) printVersion() {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	C.SCIPprintVersion(s.raw, nil)
 }
 
 func (s *Scip) write(path, ext string, symb bool) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	// SCIPwriteOrigProblem takes "genericnames", the inverse of symb.
 	genericNames := C.uint(1)
 	if symb {
@@ -648,7 +629,6 @@ func (s *Scip) write(path, ext string, symb bool) error {
 }
 
 func (s *Scip) includeDefaultPlugins() error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := retcodeError(C.SCIPincludeDefaultPlugins(s.raw)); err != nil {
 		return err
 	}
@@ -661,7 +641,6 @@ func (s *Scip) includeDefaultPlugins() error {
 // statisticsJSON returns the solving statistics in JSON format
 // (SCIPprintStatisticsJson), capturing output through a temporary file.
 func (s *Scip) statisticsJSON() (string, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	file := C.tmpfile()
 	if file == nil {
 		return "", RetcodeFileCreateError
@@ -687,7 +666,6 @@ func (s *Scip) statisticsJSON() (string, error) {
 }
 
 func (s *Scip) writeStatisticsJSON(path string) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cp := cString(path)
 	cw := cString("w")
 	defer func() { freeCString(cp); freeCString(cw) }()
@@ -702,7 +680,6 @@ func (s *Scip) writeStatisticsJSON(path string) error {
 
 // vars returns the problem (or original) variables keyed by their index.
 func (s *Scip) vars(original bool) map[int]*C.SCIP_VAR {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	var nVars int
 	var scipVars **C.SCIP_VAR
 	if original {
@@ -721,7 +698,6 @@ func (s *Scip) vars(original bool) map[int]*C.SCIP_VAR {
 }
 
 func (s *Scip) conss() []*C.SCIP_CONS {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	n := s.nConss()
 	scipConss := C.SCIPgetConss(s.raw)
 	out := make([]*C.SCIP_CONS, 0, n)
@@ -734,7 +710,6 @@ func (s *Scip) conss() []*C.SCIP_CONS {
 // solve brackets the native solve call with the instance's solve counter;
 // every other interrupt mechanism keys off that counter or the stop flag.
 func (s *Scip) solve() error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if r := s.root(); r != nil {
 		r.solving.Add(1)
 		defer r.solving.Add(-1)
@@ -759,7 +734,6 @@ func (s *Scip) clearInterrupt() {
 // or nothing is solving. A stop request left over from before a solve is
 // discarded when the next one starts.
 func (s *Scip) interrupt() {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	r := s.root()
 	if r == nil || r.raw == nil || r.freed.Load() {
 		return
@@ -788,7 +762,6 @@ const interruptPollInterval = 2 * time.Millisecond
 // SCIPinterruptSolve is called (see interrupt); the loop ends within one
 // interval of ch closing, before SolveContext returns to its caller.
 func (s *Scip) interruptWhile(ch <-chan struct{}) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	r := s.root()
 	if r == nil || r.raw == nil {
 		return
@@ -834,16 +807,13 @@ func (interruptForwarder) GetEventMask() EventMask {
 }
 
 func (interruptForwarder) Execute(model Model, h EventhdlrPlugin, event Event) {
-	defer runtime.KeepAlive(model.scip.root()) // pin the owner for the flag read
 	s := model.scip
 	r := s.root()
 	if r == nil || !r.stopFlag.Load() {
 		return
 	}
 	// s.raw is the instance this callback executes in — the main instance
-	// for a sequential solve, one worker or sub-SCIP copy otherwise — and
-	// cannot be freed before the callback returns, so unlike the owner it
-	// needs no pinning.
+	// for a sequential solve, one worker or sub-SCIP copy otherwise.
 	C.SCIPinterruptSolve(s.raw)
 }
 
@@ -859,7 +829,6 @@ func (interruptForwarder) Copy() any { return interruptForwarder{} }
 // application squatting on it gets the duplicate-include error from SCIP
 // rather than silently losing the ability to stop concurrent solves.
 func (s *Scip) includeInterruptForwarder() error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if s.fwdIncluded {
 		return nil
 	}
@@ -896,7 +865,6 @@ type nodeTracker struct{}
 func (nodeTracker) GetEventMask() EventMask { return EventMaskNodeDelete }
 
 func (nodeTracker) Execute(model Model, _ EventhdlrPlugin, event Event) {
-	defer runtime.KeepAlive(model.scip.root()) // pin the owner for the C event read
 	poisonNode(model.scip.raw, C.SCIPeventGetNode(event.raw))
 }
 
@@ -911,7 +879,6 @@ func (nodeTracker) Copy() any { return nodeTracker{} }
 // duplicate-include error from SCIP rather than silently losing node
 // liveness.
 func (s *Scip) includeNodeTracker() error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	// SCIPincludeEventhdlr is legal in Init and Problem only.
 	if st := Stage(int(C.SCIPgetStage(s.raw))); st > StageProblem {
 		return nil
@@ -945,7 +912,6 @@ func init() { tpiPool.sem = make(chan struct{}, 1) }
 // holdsTPI reports whether this instance ran a concurrent solve, i.e. whether
 // its SCIPfree will destroy the thread pool.
 func (s *Scip) holdsTPI() bool {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return C.SCIPsyncstoreIsInitialized(C.SCIPgetSyncstore(s.raw)) != 0
 }
 
@@ -981,7 +947,6 @@ func tpiPoolRelease() { <-tpiPool.sem }
 // is done waiting for another model's concurrent solve — in which case no
 // lock is held, no solve is run and abandoned reports true.
 func (s *Scip) solveConcurrent(wait <-chan struct{}) (abandoned bool, err error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	// The workers are separate SCIP instances; without the forwarder a
 	// concurrent solve could not be stopped before it runs to completion.
 	if r := s.root(); r != nil {
@@ -1020,7 +985,6 @@ func (s *Scip) solveConcurrent(wait <-chan struct{}) (abandoned bool, err error)
 // scipFree calls SCIPfree, giving it a thread pool to destroy if this
 // instance expects one and another instance already destroyed it.
 func (s *Scip) scipFree(raw *C.SCIP) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if !s.holdsTPI() {
 		return retcodeError(C.SCIPfree(&raw))
 	}
@@ -1037,12 +1001,10 @@ func (s *Scip) scipFree(raw *C.SCIP) error {
 }
 
 func (s *Scip) nSols() int {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return int(C.SCIPgetNSols(s.raw))
 }
 
 func (s *Scip) bestSol() *C.SCIP_SOL {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if s.nSols() == 0 {
 		return nil
 	}
@@ -1050,7 +1012,6 @@ func (s *Scip) bestSol() *C.SCIP_SOL {
 }
 
 func (s *Scip) getSols() []*C.SCIP_SOL {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	n := s.nSols()
 	if n == 0 {
 		return nil
@@ -1059,27 +1020,22 @@ func (s *Scip) getSols() []*C.SCIP_SOL {
 }
 
 func (s *Scip) objVal() float64 {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return float64(C.SCIPgetPrimalbound(s.raw))
 }
 
 func (s *Scip) bestBound() float64 {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return float64(C.SCIPgetDualbound(s.raw))
 }
 
 func (s *Scip) nNodes() int {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return int(C.SCIPgetNNodes(s.raw))
 }
 
 func (s *Scip) solvingTime() float64 {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return float64(C.SCIPgetSolvingTime(s.raw))
 }
 
 func (s *Scip) nLPIterations() int {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return int(C.SCIPgetNLPIterations(s.raw))
 }
 
@@ -1088,7 +1044,6 @@ func (s *Scip) nLPIterations() int {
 // dropVar releases varPtr and ignores a release failure so the caller still
 // sees the original error. SCIPreleaseVar clears the pointer it is given.
 func (s *Scip) dropVar(varPtr *C.SCIP_VAR) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if varPtr != nil {
 		_ = C.SCIPreleaseVar(s.raw, &varPtr)
 	}
@@ -1097,7 +1052,6 @@ func (s *Scip) dropVar(varPtr *C.SCIP_VAR) {
 // dropCons releases cons and ignores a release failure so the caller still
 // sees the original error. SCIPreleaseCons clears the pointer it is given.
 func (s *Scip) dropCons(cons *C.SCIP_CONS) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if cons != nil {
 		_ = C.SCIPreleaseCons(s.raw, &cons)
 	}
@@ -1118,7 +1072,6 @@ func (s *Scip) consFailed(cons *C.SCIP_CONS, err error) (*C.SCIP_CONS, error) {
 // addVar adds varPtr to the problem, and releases it if SCIP refuses it.
 // The original add error is returned even if the release also fails.
 func (s *Scip) addVar(varPtr *C.SCIP_VAR) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := retcodeError(C.SCIPaddVar(s.raw, varPtr)); err != nil {
 		s.dropVar(varPtr)
 		return err
@@ -1130,7 +1083,6 @@ func (s *Scip) addVar(varPtr *C.SCIP_VAR) error {
 // refuses it. The original add error is returned even if the release also
 // fails.
 func (s *Scip) addPricedVar(varPtr *C.SCIP_VAR, score float64) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := retcodeError(C.SCIPaddPricedVar(s.raw, varPtr, C.double(score))); err != nil {
 		s.dropVar(varPtr)
 		return err
@@ -1141,7 +1093,6 @@ func (s *Scip) addPricedVar(varPtr *C.SCIP_VAR, score float64) error {
 // addCons adds cons to the problem, and releases it if SCIP refuses it.
 // The original add error is returned even if the release also fails.
 func (s *Scip) addCons(cons *C.SCIP_CONS) (*C.SCIP_CONS, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := retcodeError(C.SCIPaddCons(s.raw, cons)); err != nil {
 		return s.consFailed(cons, err)
 	}
@@ -1150,7 +1101,6 @@ func (s *Scip) addCons(cons *C.SCIP_CONS) (*C.SCIP_CONS, error) {
 
 // addConsLocal adds cons locally, and releases it if SCIP refuses it.
 func (s *Scip) addConsLocal(cons *C.SCIP_CONS) (*C.SCIP_CONS, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := retcodeError(C.SCIPaddConsLocal(s.raw, cons, nil)); err != nil {
 		return s.consFailed(cons, err)
 	}
@@ -1159,7 +1109,6 @@ func (s *Scip) addConsLocal(cons *C.SCIP_CONS) (*C.SCIP_CONS, error) {
 
 // addConsNode adds cons at node, and releases it if SCIP refuses it.
 func (s *Scip) addConsNode(node *C.SCIP_NODE, cons *C.SCIP_CONS) (*C.SCIP_CONS, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := retcodeError(C.SCIPaddConsNode(s.raw, node, cons, nil)); err != nil {
 		return s.consFailed(cons, err)
 	}
@@ -1167,7 +1116,6 @@ func (s *Scip) addConsNode(node *C.SCIP_NODE, cons *C.SCIP_CONS) (*C.SCIP_CONS, 
 }
 
 func (s *Scip) createVar(lb, ub, obj float64, name string, varType VarType) (*C.SCIP_VAR, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	var varPtr *C.SCIP_VAR
@@ -1183,7 +1131,6 @@ func (s *Scip) createVar(lb, ub, obj float64, name string, varType VarType) (*C.
 }
 
 func (s *Scip) createVarSolving(lb, ub, obj float64, name string, varType VarType) (*C.SCIP_VAR, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	var varPtr *C.SCIP_VAR
@@ -1204,7 +1151,6 @@ func (s *Scip) createVarSolving(lb, ub, obj float64, name string, varType VarTyp
 }
 
 func (s *Scip) createPricedVar(lb, ub, obj float64, name string, varType VarType) (*C.SCIP_VAR, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	var varPtr *C.SCIP_VAR
@@ -1236,7 +1182,6 @@ func varFromID(scip *C.SCIP, varProbID int) *C.SCIP_VAR {
 // ------------------------------------------------------------ constraints
 
 func (s *Scip) createCons(node *Node, vars []Variable, coefs []float64, lhs, rhs float64, name string, local bool) (*C.SCIP_CONS, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if len(vars) != len(coefs) {
 		return nil, fmt.Errorf("number of variables (%d) and coefficients (%d) differ", len(vars), len(coefs))
 	}
@@ -1277,7 +1222,6 @@ func (s *Scip) createCons(node *Node, vars []Variable, coefs []float64, lhs, rhs
 }
 
 func (s *Scip) createConsSetPart(vars []Variable, name string) (*C.SCIP_CONS, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	var cons *C.SCIP_CONS
@@ -1293,7 +1237,6 @@ func (s *Scip) createConsSetPart(vars []Variable, name string) (*C.SCIP_CONS, er
 }
 
 func (s *Scip) createConsSetCover(vars []Variable, name string) (*C.SCIP_CONS, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	var cons *C.SCIP_CONS
@@ -1309,7 +1252,6 @@ func (s *Scip) createConsSetCover(vars []Variable, name string) (*C.SCIP_CONS, e
 }
 
 func (s *Scip) createConsSetPack(vars []Variable, name string) (*C.SCIP_CONS, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	var cons *C.SCIP_CONS
@@ -1326,7 +1268,6 @@ func (s *Scip) createConsSetPack(vars []Variable, name string) (*C.SCIP_CONS, er
 
 func (s *Scip) createConsQuadratic(linVars []Variable, linCoefs []float64,
 	quadVars1, quadVars2 []Variable, quadCoefs []float64, lhs, rhs float64, name string) (*C.SCIP_CONS, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if len(linVars) != len(linCoefs) {
 		return nil, fmt.Errorf("linear variables (%d) and coefficients (%d) differ", len(linVars), len(linCoefs))
 	}
@@ -1347,7 +1288,6 @@ func (s *Scip) createConsQuadratic(linVars []Variable, linCoefs []float64,
 
 // createConsNonlinear adds lhs <= expr + sum(linCoefs*linVars) <= rhs.
 func (s *Scip) createConsNonlinear(expr Expr, linVars []Variable, linCoefs []float64, lhs, rhs float64, name string) (*C.SCIP_CONS, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if len(linVars) != len(linCoefs) {
 		return nil, fmt.Errorf("linear variables (%d) and coefficients (%d) differ", len(linVars), len(linCoefs))
 	}
@@ -1371,7 +1311,6 @@ func (s *Scip) createConsNonlinear(expr Expr, linVars []Variable, linCoefs []flo
 }
 
 func (s *Scip) createConsCardinality(vars []Variable, cardinality int, name string) (*C.SCIP_CONS, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	var cons *C.SCIP_CONS
@@ -1390,7 +1329,6 @@ func (s *Scip) createConsCardinality(vars []Variable, cardinality int, name stri
 }
 
 func (s *Scip) createConsIndicator(binVar Variable, vars []Variable, coefs []float64, rhs float64, name string) (*C.SCIP_CONS, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if len(vars) != len(coefs) {
 		return nil, fmt.Errorf("variables (%d) and coefficients (%d) differ", len(vars), len(coefs))
 	}
@@ -1405,7 +1343,6 @@ func (s *Scip) createConsIndicator(binVar Variable, vars []Variable, coefs []flo
 }
 
 func (s *Scip) createConsSOS1(vars []Variable, weights []float64, name string) (*C.SCIP_CONS, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if len(vars) == 0 {
 		return nil, RetcodeParameterWrongVal
 	}
@@ -1426,12 +1363,10 @@ func (s *Scip) createConsSOS1(vars []Variable, weights []float64, name string) (
 }
 
 func (s *Scip) nodeGetNAddedConss(n Node) int {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return int(C.SCIPnodeGetNAddedConss(n.raw))
 }
 
 func (s *Scip) addConsCoef(cons Constraint, v Variable, coef float64) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	consTransformed := C.SCIPconsIsTransformed(cons.raw) == 1
 	varTransformed := C.SCIPvarIsTransformed(v.raw) == 1
 
@@ -1461,44 +1396,36 @@ func (s *Scip) addConsCoef(cons Constraint, v Variable, coef float64) error {
 }
 
 func (s *Scip) addConsCoefSetppc(cons Constraint, v Variable) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return retcodeError(C.SCIPaddCoefSetppc(s.raw, cons.raw, v.raw))
 }
 
 func (s *Scip) setConsModifiable(cons Constraint, modifiable bool) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return retcodeError(C.SCIPsetConsModifiable(s.raw, cons.raw, cBool(modifiable)))
 }
 
 func (s *Scip) consIsModifiable(cons Constraint) bool {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return C.SCIPconsIsModifiable(cons.raw) == C.TRUE
 }
 
 func (s *Scip) setConsRemovable(cons Constraint, removable bool) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return retcodeError(C.SCIPsetConsRemovable(s.raw, cons.raw, cBool(removable)))
 }
 
 func (s *Scip) consIsRemovable(cons Constraint) bool {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return C.SCIPconsIsRemovable(cons.raw) == C.TRUE
 }
 
 func (s *Scip) setConsSeparated(cons Constraint, separate bool) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return retcodeError(C.SCIPsetConsSeparated(s.raw, cons.raw, cBool(separate)))
 }
 
 func (s *Scip) consIsSeparated(cons Constraint) bool {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return C.SCIPconsIsSeparated(cons.raw) == C.TRUE
 }
 
 // ------------------------------------------------------------- solutions
 
 func (s *Scip) createSol(original bool, heur *C.SCIP_HEUR) (*C.SCIP_SOL, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	var sol *C.SCIP_SOL
 	var rc C.SCIP_RETCODE
 	if original {
@@ -1516,7 +1443,6 @@ func (s *Scip) createSol(original bool, heur *C.SCIP_HEUR) (*C.SCIP_SOL, error) 
 }
 
 func (s *Scip) createPartialSol(heur *C.SCIP_HEUR) (*C.SCIP_SOL, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	var sol *C.SCIP_SOL
 	if err := retcodeError(C.SCIPcreatePartialSol(s.raw, &sol, heur)); err != nil {
 		return nil, err
@@ -1530,7 +1456,6 @@ func (s *Scip) createPartialSol(heur *C.SCIP_HEUR) (*C.SCIP_SOL, error) {
 // addSol adds a solution to the model, consuming it. Returns whether the
 // solution was successfully stored.
 func (s *Scip) addSol(sol *Solution) (bool, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if sol.raw == nil {
 		return false, fmt.Errorf("solution is nil")
 	}
@@ -1575,7 +1500,6 @@ func (s *Scip) addSol(sol *Solution) (bool, error) {
 // fail earlier (e.g. a panicking constraint handler during the check) raw is
 // still ours, so free it rather than leak it.
 func (s *Scip) feasibleOr(rc C.SCIP_RETCODE, raw *C.SCIP_SOL, feasible C.uint) (bool, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := retcodeError(rc); err != nil {
 		if raw != nil {
 			C.SCIPfreeSol(s.raw, &raw)
@@ -1588,12 +1512,10 @@ func (s *Scip) feasibleOr(rc C.SCIP_RETCODE, raw *C.SCIP_SOL, feasible C.uint) (
 // ------------------------------------------------------------- LP / rows
 
 func (s *Scip) isLPConstructed() bool {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return C.SCIPisLPConstructed(s.raw) != 0
 }
 
 func (s *Scip) constructLP() (bool, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	var cutoff C.uint
 	if err := retcodeError(C.SCIPconstructLP(s.raw, &cutoff)); err != nil {
 		return false, err
@@ -1602,17 +1524,14 @@ func (s *Scip) constructLP() (bool, error) {
 }
 
 func (s *Scip) lpStatus() LPStatus {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return lpStatusFromC(C.SCIPgetLPSolstat(s.raw))
 }
 
 func (s *Scip) lpObjVal() float64 {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return float64(C.SCIPgetLPObjval(s.raw))
 }
 
 func (s *Scip) createEmptyRow(rb *RowBuilder) (*C.SCIP_ROW, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	name := "r"
 	if rb.name != nil {
 		name = *rb.name
@@ -1647,7 +1566,6 @@ func (s *Scip) createEmptyRow(rb *RowBuilder) (*C.SCIP_ROW, error) {
 }
 
 func (s *Scip) addRow(row Row, forceCut bool) (bool, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	var infeasible C.uint
 	if err := retcodeError(C.SCIPaddRow(s.raw, row.raw, cBool(forceCut), &infeasible)); err != nil {
 		return false, err
@@ -1659,7 +1577,6 @@ func (s *Scip) addRow(row Row, forceCut bool) (bool, error) {
 }
 
 func (s *Scip) freeTransform() error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	// User captures and rows created but never added are the binding's to
 	// release before the transformed problem — and the LP holding its
 	// captures — goes away.
@@ -1682,12 +1599,10 @@ func (s *Scip) freeTransform() error {
 // ------------------------------------------------------------- tree nodes
 
 func (s *Scip) focusNode() *C.SCIP_NODE {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return C.SCIPgetFocusNode(s.raw)
 }
 
 func (s *Scip) createChild() (*C.SCIP_NODE, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	var nodePtr *C.SCIP_NODE
 	if err := retcodeError(C.SCIPcreateChild(s.raw, &nodePtr, 0, C.SCIPgetLocalTransEstimate(s.raw))); err != nil {
 		return nil, err
@@ -1696,36 +1611,28 @@ func (s *Scip) createChild() (*C.SCIP_NODE, error) {
 }
 
 func (s *Scip) bestNode() *C.SCIP_NODE {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return C.SCIPgetBestNode(s.raw)
 }
 func (s *Scip) bestBoundNode() *C.SCIP_NODE {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return C.SCIPgetBestboundNode(s.raw)
 }
 func (s *Scip) bestLeaf() *C.SCIP_NODE {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return C.SCIPgetBestLeaf(s.raw)
 }
 func (s *Scip) bestChild() *C.SCIP_NODE {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return C.SCIPgetBestChild(s.raw)
 }
 func (s *Scip) bestSibling() *C.SCIP_NODE {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return C.SCIPgetBestSibling(s.raw)
 }
 func (s *Scip) prioChild() *C.SCIP_NODE {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return C.SCIPgetPrioChild(s.raw)
 }
 func (s *Scip) prioSibling() *C.SCIP_NODE {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	return C.SCIPgetPrioSibling(s.raw)
 }
 
 func (s *Scip) nodeSlice(nodesPtr **C.SCIP_NODE, n C.int) []*C.SCIP_NODE {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if n <= 0 {
 		return nil
 	}
@@ -1737,7 +1644,6 @@ func (s *Scip) nodeSlice(nodesPtr **C.SCIP_NODE, n C.int) []*C.SCIP_NODE {
 }
 
 func (s *Scip) leaves() []*C.SCIP_NODE {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	var nodesPtr **C.SCIP_NODE
 	var n C.int
 	mustOK(C.SCIPgetLeaves(s.raw, &nodesPtr, &n))
@@ -1745,7 +1651,6 @@ func (s *Scip) leaves() []*C.SCIP_NODE {
 }
 
 func (s *Scip) children() []*C.SCIP_NODE {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	var nodesPtr **C.SCIP_NODE
 	var n C.int
 	mustOK(C.SCIPgetChildren(s.raw, &nodesPtr, &n))
@@ -1753,7 +1658,6 @@ func (s *Scip) children() []*C.SCIP_NODE {
 }
 
 func (s *Scip) siblings() []*C.SCIP_NODE {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	var nodesPtr **C.SCIP_NODE
 	var n C.int
 	mustOK(C.SCIPgetSiblings(s.raw, &nodesPtr, &n))
@@ -1803,7 +1707,6 @@ func mustBranchVarVal(scip *C.SCIP, varProbID int, val float64) {
 // ------------------------------------------------------------- plugins
 
 func (s *Scip) includeBranchRule(name, desc string, priority, maxdepth int32, maxbounddist float64, rule BranchRule) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn, cd := cString(name), cString(desc)
 	defer func() { freeCString(cn); freeCString(cd) }()
 	data := plugins.put(rule, s.raw)
@@ -1812,7 +1715,6 @@ func (s *Scip) includeBranchRule(name, desc string, priority, maxdepth int32, ma
 }
 
 func (s *Scip) includeEventhdlr(name, desc string, eventhdlr Eventhdlr) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	// A copy of the tracker into a Go-created target that already included
 	// it at SCIPcreate must succeed: both sides of copyPluginsTo own one.
 	if name == nodeTrackerName {
@@ -1835,7 +1737,6 @@ func (s *Scip) includeEventhdlr(name, desc string, eventhdlr Eventhdlr) error {
 }
 
 func (s *Scip) includeNodesel(name, desc string, stdPriority, memSavePriority int32, nodesel Nodesel) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn, cd := cString(name), cString(desc)
 	defer func() { freeCString(cn); freeCString(cd) }()
 	data := plugins.put(nodesel, s.raw)
@@ -1844,7 +1745,6 @@ func (s *Scip) includeNodesel(name, desc string, stdPriority, memSavePriority in
 }
 
 func (s *Scip) includePricer(name, desc string, priority int32, delay bool, pricer Pricer) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn, cd := cString(name), cString(desc)
 	defer func() { freeCString(cn); freeCString(cd) }()
 	data := plugins.put(pricer, s.raw)
@@ -1852,7 +1752,6 @@ func (s *Scip) includePricer(name, desc string, priority int32, delay bool, pric
 }
 
 func (s *Scip) includeHeur(name, desc string, priority int32, dispchar byte, freq, freqofs, maxdepth int32, timing HeurTiming, usessubscip bool, heur Heuristic) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn, cd := cString(name), cString(desc)
 	defer func() { freeCString(cn); freeCString(cd) }()
 	data := plugins.put(heur, s.raw)
@@ -1862,7 +1761,6 @@ func (s *Scip) includeHeur(name, desc string, priority int32, dispchar byte, fre
 }
 
 func (s *Scip) includePropagator(name, desc string, priority, freq int32, delay bool, timing PropTiming, presolPriority, presolMaxRounds int32, presolTiming PresolTiming, prop Propagator) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn, cd := cString(name), cString(desc)
 	defer func() { freeCString(cn); freeCString(cd) }()
 	data := plugins.put(prop, s.raw)
@@ -1879,7 +1777,6 @@ func (s *Scip) includePropagator(name, desc string, priority, freq int32, delay 
 }
 
 func (s *Scip) includePresolver(name, desc string, priority, maxrounds int32, timing PresolTiming, p Presolver) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn, cd := cString(name), cString(desc)
 	defer func() { freeCString(cn); freeCString(cd) }()
 	data := plugins.put(p, s.raw)
@@ -1888,7 +1785,6 @@ func (s *Scip) includePresolver(name, desc string, priority, maxrounds int32, ti
 }
 
 func (s *Scip) includeSeparator(name, desc string, priority, freq int32, maxbounddist float64, usesubscip, delay bool, sep Separator) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn, cd := cString(name), cString(desc)
 	defer func() { freeCString(cn); freeCString(cd) }()
 	data := plugins.put(sep, s.raw)
@@ -1911,7 +1807,6 @@ type conshdlrOpts struct {
 var defaultConshdlrOpts = conshdlrOpts{sepaFreq: 1, propFreq: 1, propTiming: C.SCIP_PROPTIMING_BEFORELP}
 
 func (s *Scip) includeConshdlr(name, desc string, enfopriority, checkpriority int32, o conshdlrOpts, conshdlr Conshdlr) error {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn, cd := cString(name), cString(desc)
 	defer func() { freeCString(cn); freeCString(cd) }()
 	data := plugins.put(conshdlr, s.raw)
@@ -1927,7 +1822,6 @@ func (s *Scip) includeConshdlr(name, desc string, enfopriority, checkpriority in
 // copyPluginsTo copies every plugin of s into target (what SCIP does when it
 // creates a sub-SCIP). valid reports whether all constraint handlers copied.
 func (s *Scip) copyPluginsTo(target *Scip) (valid bool, err error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	var v C.uint
 	err = retcodeError(C.scipgo_copyPlugins(s.raw, target.raw, &v))
 	return v != 0, err

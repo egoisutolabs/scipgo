@@ -5,8 +5,6 @@ package scip
 */
 import "C"
 
-import "runtime"
-
 // Conshdlr is the interface for implementing custom constraint handlers. A
 // handler may additionally implement ConshdlrEnfoPS, ConshdlrSepa,
 // ConshdlrProp and Copyable.
@@ -126,14 +124,12 @@ func (c ConshdlrPlugin) Inner() *C.SCIP_CONSHDLR { return c.raw }
 
 // Name returns the name of the constraint handler.
 func (c ConshdlrPlugin) Name() string {
-	defer runtime.KeepAlive(c.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	c.live("ConshdlrPlugin.Name")
 	return goString(C.SCIPconshdlrGetName(c.raw))
 }
 
 // Desc returns the description of the constraint handler.
 func (c ConshdlrPlugin) Desc() string {
-	defer runtime.KeepAlive(c.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	c.live("ConshdlrPlugin.Desc")
 	return goString(C.SCIPconshdlrGetDesc(c.raw))
 }
@@ -141,7 +137,6 @@ func (c ConshdlrPlugin) Desc() string {
 // EnfoPriority returns the enforcement priority of the constraint handler.
 // SCIP calls Enforce in descending order of this priority.
 func (c ConshdlrPlugin) EnfoPriority() int32 {
-	defer runtime.KeepAlive(c.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	c.live("ConshdlrPlugin.EnfoPriority")
 	return int32(C.SCIPconshdlrGetEnfoPriority(c.raw))
 }
@@ -149,14 +144,12 @@ func (c ConshdlrPlugin) EnfoPriority() int32 {
 // CheckPriority returns the checking priority of the constraint handler.
 // SCIP calls Check in descending order of this priority.
 func (c ConshdlrPlugin) CheckPriority() int32 {
-	defer runtime.KeepAlive(c.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	c.live("ConshdlrPlugin.CheckPriority")
 	return int32(C.SCIPconshdlrGetCheckPriority(c.raw))
 }
 
 // CreateEmptyRow creates an empty row for the constraint handler.
 func (c ConshdlrPlugin) CreateEmptyRow(model Model, name string, lhs, rhs float64, local, modifiable, removable bool) (Row, error) {
-	defer runtime.KeepAlive(c.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	c.live("ConshdlrPlugin.CreateEmptyRow")
 	return NewRow().Name(name).Bounds(lhs, rhs).Local(local).Modifiable(modifiable).Removable(removable).
 		Source(SourceConshdlr(c)).TryAddTo(model)

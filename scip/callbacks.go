@@ -10,7 +10,6 @@ import (
 	"math"
 	"os"
 	"reflect"
-	"runtime"
 	"sync"
 )
 
@@ -25,17 +24,15 @@ type pluginRegistry struct {
 }
 
 // pluginEntry records which SCIP instance a plugin was included into, so a
-// copy made into a sub-SCIP can be traced back to it. model is the weak
-// wrapper handed to that plugin's callbacks: minted once here rather than on
-// every callback, because a hot event handler fires thousands of times per
-// second and the wrapper is immutable per registry entry. Entries are never
-// shared between instances — every include, original or copy, registers its
-// own — so the cached wrapper always wraps exactly the instance the plugin
-// lives in.
+// copy made into a sub-SCIP can be traced back to it. The callback Model is
+// built from scip on each lookup rather than stored here: a cached Model
+// would hold the strong instance and keep a dropped model reachable through
+// this immortal registry, so the leak-reporting finalizer would never run.
+// Entries are never shared between instances — every include, original or
+// copy, registers its own.
 type pluginEntry struct {
-	item  any
-	scip  *C.SCIP
-	model Model
+	item any
+	scip *C.SCIP
 }
 
 var plugins = &pluginRegistry{items: make(map[uintptr]pluginEntry)}
@@ -47,7 +44,7 @@ func (r *pluginRegistry) put(item any, scip *C.SCIP) uintptr {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.next++
-	r.items[r.next] = pluginEntry{item: item, scip: scip, model: Model{scip: weakScip(scip)}}
+	r.items[r.next] = pluginEntry{item: item, scip: scip}
 	return r.next
 }
 
@@ -58,7 +55,10 @@ func (r *pluginRegistry) entry(id uintptr) (any, Model) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	e := r.items[id]
-	return e.item, e.model
+	if e.scip == nil {
+		return e.item, Model{}
+	}
+	return e.item, Model{scip: callbackScip(e.scip)}
 }
 
 func (r *pluginRegistry) get(id uintptr) any {
@@ -168,7 +168,6 @@ func hasCopyMarker(target *C.SCIP, marker string) bool {
 
 func setCopyParent(target, source *C.SCIP) error {
 	root := rootScip(source)
-	defer runtime.KeepAlive(instanceOf(root))
 	copyParents.Lock()
 	e, known := copyParents.m[target]
 	copyParents.Unlock()
@@ -242,6 +241,10 @@ func copyDies(scip *C.SCIP) {
 	// copy's own rows carry that number, and after the drop it reads 0 and
 	// would be mistaken for the main instance's.
 	curInc := copyIncarnation(scip)
+	// Drop the cached callback wrapper while the copy is still registered.
+	// Later plugin free callbacks see the copy as already forgotten, so
+	// this is the only teardown that can still find the owner.
+	dropCopyWrapper(scip)
 	forgetCopy(scip)
 	// The copy is being destroyed: nothing can retry a refused release
 	// through it. Whatever the release restored for retrying would be
@@ -293,9 +296,8 @@ func (r *pluginRegistry) del(id uintptr) {
 }
 
 // pluginAs fetches the Go plugin behind a SCIP plugin data pointer, asserts
-// its type (stashing a panic on mismatch), and returns the cached Model that
-// plugin's callbacks receive — the wrapper minted when the plugin was
-// included, so a callback allocates nothing to address its instance.
+// its type (stashing a panic on mismatch), and returns the Model that
+// plugin's callbacks receive.
 func pluginAs[T any](scip *C.SCIP, id uintptr) (T, Model, bool) {
 	item, model := plugins.entry(id)
 	t, ok := item.(T)
@@ -451,25 +453,67 @@ func GoProbDelorig(scip *C.SCIP) C.SCIP_RETCODE {
 	return C.SCIP_OKAY
 }
 
-// weakScip wraps a raw SCIP pointer without taking ownership. It runs once
-// per include (to cache the wrapper in the plugin registry entry) and once
-// per plugin copy — never per callback; see pluginEntry.
-func weakScip(scip *C.SCIP) *Scip {
-	// The owner is the strong instance this callback belongs to (through
-	// copyParents for sub-SCIP copies), held weakly so handles minted here
-	// share its liveness and die with it without keeping it alive; see
-	// handleErr. A copy wrapper also records which incarnation of the copy
-	// it belongs to, frozen at this moment: the entry it is cached in dies
-	// with the copy (Go*Free drops it before the address can be reused),
-	// and a wrapper user code kept from an earlier copy is not revived by a
-	// later one because the incarnations differ.
+// callbackScip wraps a raw SCIP pointer for a plugin callback. The wrapper
+// holds the strong owner so handles minted here keep the instance reachable
+// until Model.Free; see handleErr. Wrappers are cached on the owner so a
+// hot event handler does not allocate per callback. A copy wrapper also
+// records which incarnation of the copy it belongs to, frozen at mint time:
+// a wrapper user code kept from an earlier copy is not revived by a later
+// one because the incarnations differ.
+func callbackScip(scip *C.SCIP) *Scip {
 	root := rootScip(scip)
-	w := &Scip{raw: scip, weak: true}
-	w.owner, _ = instanceWeak(root)
-	if scip != root {
-		w.copyInc = copyIncarnation(scip)
+	owner := instanceOf(root)
+	if owner == nil {
+		// The owner is gone: keep a callback wrapper that reports freed
+		// rather than treating this pointer as a user-owned instance.
+		dead := &Scip{}
+		dead.freed.Store(true)
+		return &Scip{raw: scip, owner: dead}
 	}
+	return owner.callbackWrapper(scip)
+}
+
+// callbackWrapper returns the cached callback wrapper for raw, minting one
+// on first use. The receiver must be the strong owner.
+func (owner *Scip) callbackWrapper(raw *C.SCIP) *Scip {
+	inc := uint64(0)
+	if raw != owner.raw {
+		inc = copyIncarnation(raw)
+	}
+	owner.mu.Lock()
+	defer owner.mu.Unlock()
+	if raw == owner.raw {
+		if owner.cbSelf == nil {
+			owner.cbSelf = &Scip{raw: raw, owner: owner}
+		}
+		return owner.cbSelf
+	}
+	if owner.cbCopies == nil {
+		owner.cbCopies = make(map[*C.SCIP]*Scip)
+	}
+	if w := owner.cbCopies[raw]; w != nil && w.copyInc == inc {
+		return w
+	}
+	w := &Scip{raw: raw, owner: owner, copyInc: inc}
+	owner.cbCopies[raw] = w
 	return w
+}
+
+// dropCopyWrapper removes the cached callback wrapper for a dying sub-SCIP
+// copy so the owner's cache tracks live copies rather than every historical
+// copy address. The main instance is not a copy and is left alone.
+func dropCopyWrapper(scip *C.SCIP) {
+	root := rootScip(scip)
+	if root == scip {
+		return
+	}
+	owner := instanceOf(root)
+	if owner == nil {
+		return
+	}
+	owner.mu.Lock()
+	delete(owner.cbCopies, scip)
+	owner.mu.Unlock()
 }
 
 // ---------------------------------------------------------------- branchrule
@@ -492,7 +536,7 @@ func GoBranchCopy(scip *C.SCIP, branchrule *C.SCIP_BRANCHRULE) (ret C.SCIP_RETCO
 	if !ok {
 		return
 	}
-	if err := weakScip(scip).includeBranchRule(
+	if err := callbackScip(scip).includeBranchRule(
 		goString(C.SCIPbranchruleGetName(branchrule)), goString(C.SCIPbranchruleGetDesc(branchrule)),
 		int32(C.SCIPbranchruleGetPriority(branchrule)), int32(C.SCIPbranchruleGetMaxdepth(branchrule)),
 		float64(C.SCIPbranchruleGetMaxbounddist(branchrule)), rule); err != nil {
@@ -579,7 +623,7 @@ func GoEventhdlrCopy(scip *C.SCIP, eventhdlr *C.SCIP_EVENTHDLR) (ret C.SCIP_RETC
 		return
 	}
 	// SCIP keeps no getter for an event handler's description.
-	if err := weakScip(scip).includeEventhdlr(goString(C.SCIPeventhdlrGetName(eventhdlr)), "", eh); err != nil {
+	if err := callbackScip(scip).includeEventhdlr(goString(C.SCIPeventhdlrGetName(eventhdlr)), "", eh); err != nil {
 		return errToC(err)
 	}
 	ret = C.SCIP_OKAY
@@ -641,7 +685,7 @@ func GoNodeselCopy(scip *C.SCIP, nodesel *C.SCIP_NODESEL) (ret C.SCIP_RETCODE) {
 	if !ok {
 		return
 	}
-	if err := weakScip(scip).includeNodesel(
+	if err := callbackScip(scip).includeNodesel(
 		goString(C.SCIPnodeselGetName(nodesel)), goString(C.SCIPnodeselGetDesc(nodesel)),
 		int32(C.SCIPnodeselGetStdPriority(nodesel)), int32(C.SCIPnodeselGetMemsavePriority(nodesel)), ns); err != nil {
 		return errToC(err)
@@ -734,7 +778,7 @@ func GoPricerCopy(scip *C.SCIP, pricer *C.SCIP_PRICER, valid *C.uint) (ret C.SCI
 	if !ok {
 		return
 	}
-	if err := weakScip(scip).includePricer(
+	if err := callbackScip(scip).includePricer(
 		goString(C.SCIPpricerGetName(pricer)), goString(C.SCIPpricerGetDesc(pricer)),
 		int32(C.SCIPpricerGetPriority(pricer)), C.SCIPpricerIsDelayed(pricer) != 0, p); err != nil {
 		return errToC(err)
@@ -778,7 +822,7 @@ func GoHeurCopy(scip *C.SCIP, heur *C.SCIP_HEUR) (ret C.SCIP_RETCODE) {
 	if !ok {
 		return
 	}
-	if err := weakScip(scip).includeHeur(
+	if err := callbackScip(scip).includeHeur(
 		goString(C.SCIPheurGetName(heur)), goString(C.SCIPheurGetDesc(heur)),
 		int32(C.SCIPheurGetPriority(heur)), byte(C.SCIPheurGetDispchar(heur)),
 		int32(C.SCIPheurGetFreq(heur)), int32(C.SCIPheurGetFreqofs(heur)), int32(C.SCIPheurGetMaxdepth(heur)),
@@ -834,7 +878,7 @@ func GoSepaCopy(scip *C.SCIP, sepa *C.SCIP_SEPA) (ret C.SCIP_RETCODE) {
 	if !ok {
 		return
 	}
-	if err := weakScip(scip).includeSeparator(
+	if err := callbackScip(scip).includeSeparator(
 		goString(C.SCIPsepaGetName(sepa)), goString(C.SCIPsepaGetDesc(sepa)),
 		int32(C.SCIPsepaGetPriority(sepa)), int32(C.SCIPsepaGetFreq(sepa)),
 		float64(C.SCIPsepaGetMaxbounddist(sepa)), C.SCIPsepaUsesSubscip(sepa) != 0,
@@ -888,7 +932,7 @@ func GoPropCopy(scip *C.SCIP, prop *C.SCIP_PROP) (ret C.SCIP_RETCODE) {
 	if !ok {
 		return
 	}
-	if err := weakScip(scip).includePropagator(
+	if err := callbackScip(scip).includePropagator(
 		goString(C.SCIPpropGetName(prop)), goString(C.SCIPpropGetDesc(prop)),
 		int32(C.SCIPpropGetPriority(prop)), int32(C.SCIPpropGetFreq(prop)),
 		C.SCIPpropIsDelayed(prop) != 0, PropTiming(C.SCIPpropGetTimingmask(prop)),
@@ -965,7 +1009,7 @@ func GoPresolCopy(scip *C.SCIP, presol *C.SCIP_PRESOL) (ret C.SCIP_RETCODE) {
 	if !ok {
 		return
 	}
-	if err := weakScip(scip).includePresolver(
+	if err := callbackScip(scip).includePresolver(
 		goString(C.SCIPpresolGetName(presol)), goString(C.SCIPpresolGetDesc(presol)),
 		int32(C.SCIPpresolGetPriority(presol)), int32(C.SCIPpresolGetMaxrounds(presol)),
 		PresolTiming(C.SCIPpresolGetTiming(presol)), p); err != nil {
@@ -1031,7 +1075,7 @@ func GoConsCopy(scip *C.SCIP, conshdlr *C.SCIP_CONSHDLR, valid *C.uint) (ret C.S
 		delayProp:    C.SCIPconshdlrIsPropagationDelayed(conshdlr) != 0,
 		propTiming:   uint32(C.SCIPconshdlrGetPropTiming(conshdlr)),
 	}
-	if err := weakScip(scip).includeConshdlr(
+	if err := callbackScip(scip).includeConshdlr(
 		goString(C.SCIPconshdlrGetName(conshdlr)), goString(C.SCIPconshdlrGetDesc(conshdlr)),
 		int32(C.SCIPconshdlrGetEnfoPriority(conshdlr)), int32(C.SCIPconshdlrGetCheckPriority(conshdlr)),
 		opts, c); err != nil {

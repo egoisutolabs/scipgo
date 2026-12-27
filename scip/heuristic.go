@@ -5,8 +5,6 @@ package scip
 */
 import "C"
 
-import "runtime"
-
 // HeuristicPlugin is a primal heuristic that is part of the model, giving access to its
 // runtime statistics (how often it ran and how many solutions it found).
 // Obtain one via Model.FindHeuristic.
@@ -25,35 +23,30 @@ func (h HeuristicPlugin) Inner() *C.SCIP_HEUR { return h.raw }
 
 // Name returns the name of the heuristic.
 func (h HeuristicPlugin) Name() string {
-	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	h.live("HeuristicPlugin.Name")
 	return goString(C.SCIPheurGetName(h.raw))
 }
 
 // Desc returns the description of the heuristic.
 func (h HeuristicPlugin) Desc() string {
-	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	h.live("HeuristicPlugin.Desc")
 	return goString(C.SCIPheurGetDesc(h.raw))
 }
 
 // Priority returns the priority of the heuristic.
 func (h HeuristicPlugin) Priority() int32 {
-	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	h.live("HeuristicPlugin.Priority")
 	return int32(C.SCIPheurGetPriority(h.raw))
 }
 
 // Freq returns the calling frequency of the heuristic; -1 means disabled.
 func (h HeuristicPlugin) Freq() int32 {
-	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	h.live("HeuristicPlugin.Freq")
 	return int32(C.SCIPheurGetFreq(h.raw))
 }
 
 // SetFreq sets the calling frequency of the heuristic; -1 disables it.
 func (h HeuristicPlugin) SetFreq(freq int32) {
-	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	h.live("HeuristicPlugin.SetFreq")
 	C.SCIPheurSetFreq(h.raw, C.int(freq))
 }
@@ -61,7 +54,6 @@ func (h HeuristicPlugin) SetFreq(freq int32) {
 // NCalls returns the number of times the heuristic was called during the
 // solving process.
 func (h HeuristicPlugin) NCalls() int {
-	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	h.live("HeuristicPlugin.NCalls")
 	return int(C.SCIPheurGetNCalls(h.raw))
 }
@@ -74,7 +66,6 @@ func (h HeuristicPlugin) NCalls() int {
 // The creator recorded on the solution itself is separate; see
 // Solution.Heuristic.
 func (h HeuristicPlugin) NSolsFound() int {
-	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	h.live("HeuristicPlugin.NSolsFound")
 	return int(C.SCIPheurGetNSolsFound(h.raw))
 }
@@ -83,7 +74,6 @@ func (h HeuristicPlugin) NSolsFound() int {
 // heuristic found during the solving process, counted by the same rule as
 // NSolsFound.
 func (h HeuristicPlugin) NBestSolsFound() int {
-	defer runtime.KeepAlive(h.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	h.live("HeuristicPlugin.NBestSolsFound")
 	return int(C.SCIPheurGetNBestSolsFound(h.raw))
 }

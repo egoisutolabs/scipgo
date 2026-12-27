@@ -58,9 +58,8 @@ Step by step:
    same model, now in the Solved stage, for chaining.
 6. **Read the answer.** `Status` says how the solve ended, `ObjVal` is the
    best objective found and `BestSol` returns the incumbent, if there is one.
-7. **Release the instance.** `Free` is the expected path: it releases
-   SCIP's memory now. A model collected without `Free` is reported as a
-   leak and then freed by the finalizer.
+7. **Release the instance.** `Free` is required: it releases SCIP's
+   memory. A model collected without `Free` is reported as a leak.
 
 ## The builder style
 

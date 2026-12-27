@@ -8,7 +8,6 @@ import "C"
 import (
 	"fmt"
 	"math/big"
-	"runtime"
 	"unsafe"
 )
 
@@ -64,7 +63,6 @@ func (m Model) exactSolvingVersionError(major, minor, tech int) error {
 // and Model.ObjValExact report the rational values; the float64 accessors
 // return their projections.
 func (m Model) TryEnableExactSolving(enable bool) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("EnableExactSolving"); err != nil {
 		return err
 	}
@@ -112,7 +110,6 @@ func (m Model) ratExact(op string, cs *C.char, err error) (*big.Rat, error) {
 // call is rejected rather than crashing SCIP, which has no exact value to
 // report.
 func (s Solution) TryValExact(v Variable) (*big.Rat, error) {
-	defer runtime.KeepAlive(s.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	m := Model{scip: s.scip}
 	if err := m.checkHandle("Solution.ValExact", "Solution", s.raw != nil, s.scip, s.gen, s.orig); err != nil {
 		return nil, err
@@ -139,7 +136,6 @@ func (s Solution) ValExact(v Variable) *big.Rat {
 // TryObjValExact returns the objective value of the solution as an exact
 // rational; see TryValExact for when that exists.
 func (s Solution) TryObjValExact() (*big.Rat, error) {
-	defer runtime.KeepAlive(s.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	m := Model{scip: s.scip}
 	if err := m.checkHandle("Solution.ObjValExact", "Solution", s.raw != nil, s.scip, s.gen, s.orig); err != nil {
 		return nil, err
@@ -176,7 +172,6 @@ func freeRatStrings(cs []*C.char) {
 }
 
 func (m Model) requireExactMode(op, hint string) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if C.SCIPisExact(m.scip.raw) == 0 {
 		return m.invalid(op, RetcodeInvalidCall, hint)
 	}
@@ -184,7 +179,6 @@ func (m Model) requireExactMode(op, hint string) error {
 }
 
 func (m Model) rejectFloatInExactMode(op, hint string) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if C.SCIPisExact(m.scip.raw) != 0 {
 		return m.invalid(op, RetcodeInvalidCall, hint)
 	}
@@ -213,7 +207,6 @@ func exactConsAddStage(st Stage) bool {
 }
 
 func (m Model) guardExactAddStage(op string, ok bool) error {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if ok {
 		return nil
 	}
@@ -226,7 +219,6 @@ func (m Model) guardExactAddStage(op string, ok bool) error {
 // exact mode (see TryEnableExactSolving). During solving the transformed
 // variable is returned, matching TryAddVar.
 func (m Model) TryAddVarExact(lb, ub, obj *big.Rat, name string, varType VarType) (Variable, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("AddVarExact"); err != nil {
 		return Variable{}, err
 	}
@@ -269,7 +261,6 @@ func (m Model) AddVarExact(lb, ub, obj *big.Rat, name string, varType VarType) V
 // RetcodeInvalidData. The model must already be in exact mode (see
 // TryEnableExactSolving).
 func (m Model) TryAddConsExact(vars []Variable, coefs []*big.Rat, lhs, rhs *big.Rat, name string) (Constraint, error) {
-	defer runtime.KeepAlive(m.scip.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	if err := m.guard("AddConsExact"); err != nil {
 		return Constraint{}, err
 	}
@@ -305,7 +296,6 @@ func (m Model) AddConsExact(vars []Variable, coefs []*big.Rat, lhs, rhs *big.Rat
 }
 
 func (s *Scip) createVarExact(lb, ub, obj *big.Rat, name string, varType VarType) (*C.SCIP_VAR, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	clb := ratString(lb)
@@ -326,7 +316,6 @@ func (s *Scip) createVarExact(lb, ub, obj *big.Rat, name string, varType VarType
 }
 
 func (s *Scip) createVarExactSolving(lb, ub, obj *big.Rat, name string, varType VarType) (*C.SCIP_VAR, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	clb := ratString(lb)
@@ -352,7 +341,6 @@ func (s *Scip) createVarExactSolving(lb, ub, obj *big.Rat, name string, varType 
 }
 
 func (s *Scip) createConsExact(vars []Variable, coefs []*big.Rat, lhs, rhs *big.Rat, name string) (*C.SCIP_CONS, error) {
-	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
 	cn := cString(name)
 	defer freeCString(cn)
 	clhs := ratString(lhs)

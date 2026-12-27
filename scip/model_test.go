@@ -378,7 +378,7 @@ func TestVarByIndexAfterSolve(t *testing.T) {
 func TestGCFinalizerCleanup(t *testing.T) {
 	snapshot := collectLeaks(t)
 	// Create and solve many models, dropping them immediately, and force GC
-	// in between to exercise the Scip finalizer (release + SCIPfree).
+	// in between to exercise the leak-reporting finalizer.
 	for i := 0; i < 25; i++ {
 		model := NewModel().
 			HideOutput().
