@@ -80,6 +80,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Release a variable or constraint when a later create step fails, including
+  a refused `SCIPaddVar` / `SCIPaddCons` and a coefficient or term that
+  cannot be added. The caller still receives the original error. Freeing
+  the model no longer warns that original objects were not released.
 - Keep per-variable event catches across an internal SCIP restart during
   a single `Solve` call. Restart `EXITSOL` no longer drops those
   subscriptions, so handlers that catch once keep receiving bound events
