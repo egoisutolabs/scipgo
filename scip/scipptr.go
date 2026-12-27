@@ -144,6 +144,18 @@ func newScip() (*Scip, error) {
 		return nil, err
 	}
 	s := &Scip{raw: scipPtr, createdAt: creationSite()}
+	// SCIP's default is to install its own SIGINT handler while a solve
+	// runs, which swallows Ctrl-C so a Go host using signal.Notify never
+	// sees it. Sub-SCIPs (SCIPsetCommonSubscipParams) and concurrent
+	// workers already turn misc/catchctrlc off; do the same for every
+	// instance the binding creates. Callers who want SCIP's handler can
+	// SetBoolParam("misc/catchctrlc", true). SolveContext and Interrupt
+	// remain the way to stop a solve from Go.
+	if err := s.setBoolParam("misc/catchctrlc", false); err != nil {
+		raw := s.raw
+		_ = retcodeError(C.SCIPfree(&raw))
+		return nil, err
+	}
 	forgetCopy(scipPtr)         // the address may have belonged to a freed sub-SCIP
 	discardRowsOfOwner(scipPtr) // its stale row entries are dangling: drop, never release
 	dropRowLifeState(scipPtr)   // ditto for captured-row tombstones of a previous occupant

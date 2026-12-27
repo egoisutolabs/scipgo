@@ -59,6 +59,20 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Solving no longer installs SCIP's Ctrl-C handler. `misc/catchctrlc` is
+  off for every instance the binding creates, so a host that uses
+  `signal.Notify` or `signal.NotifyContext` receives SIGINT during
+  `Solve`, `SolveContext` and `SolveConcurrent`, and the solve carries
+  on. Programs that relied on Ctrl-C ending the solve early with a
+  usable incumbent should cancel a context instead:
+
+  ```go
+  ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+  defer stop()
+  solved, err := model.SolveContext(ctx)
+  ```
+
+  `SetBoolParam("misc/catchctrlc", true)` restores SCIP's own handler.
 - Support SCIP 10.1.1. CI and the installation docs pin that release
   (`scipoptsuite_10.1.1-1+jammy_amd64.deb` on Ubuntu 22.04). Header
   enums, return codes, event masks and stage checks used by the binding
