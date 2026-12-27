@@ -169,6 +169,7 @@ func setCopyParent(target, source *C.SCIP) error {
 	purgeDeadRows(target)
 	purgeDeadNodes(target)
 	dropNodeState(target)
+	forgetVarCopyNames(target)
 	copyParents.Lock()
 	copyParents.m[target] = copyEntry{root: root, inc: inc, marker: marker}
 	copyParents.Unlock()
@@ -184,6 +185,7 @@ func copyIncarnation(scip *C.SCIP) uint64 {
 }
 
 func forgetCopy(scip *C.SCIP) {
+	forgetVarCopyNames(scip)
 	copyParents.Lock()
 	defer copyParents.Unlock()
 	delete(copyParents.m, scip)
@@ -402,6 +404,7 @@ func includeResult(id uintptr, rc C.SCIP_RETCODE) error {
 //
 //export GoProbDelorig
 func GoProbDelorig(scip *C.SCIP) C.SCIP_RETCODE {
+	forgetVarCopyNames(scip)
 	if s := instanceOf(rootScip(scip)); s != nil {
 		s.newProblem()
 	}

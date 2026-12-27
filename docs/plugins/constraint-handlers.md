@@ -130,12 +130,14 @@ returning the receiver. The sub-SCIP is a different instance with its own
 variables, and the `[]scip.Variable` the handler holds belong to the
 parent: the copy's `Check` and `Enforce` would hand parent handles to the
 sub-SCIP's model and solution, which reject them with `RetcodeInvalidData`
-and surface a `*scip.CallbackPanic`. The binding does not expose SCIP's
-variable map between a problem and its copies, so a copyable handler must
-resolve its variables from the `Model` it is called with, for instance by
-walking `model.Vars()` once per copy and matching on names, and keep that
-mapping in the fresh value `Copy` returns. Do that when sub-MIP heuristics
-matter for your problem; otherwise leave `Copy` out.
+and surface a `*scip.CallbackPanic`. Resolve each parent variable with
+`model.VarCopyOf` or `model.TryVarCopyOf` on the `Model` the callback
+receives, from the Transformed stage onward, and keep the mapped handles
+in the fresh value `Copy` returns. `Copy` runs before the copy has
+variables, so do the lookup in `Check` or `Enforce`. The match is by
+name, so names in the copy must be unique; `false` means the copy has no
+counterpart for that variable. Do that when sub-MIP heuristics matter
+for your problem; otherwise leave `Copy` out.
 
 ## Notes
 

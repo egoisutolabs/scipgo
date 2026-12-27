@@ -255,6 +255,7 @@ func (s *Scip) free() error {
 	purgeDeadRows(raw)
 	purgeDeadNodes(raw)
 	dropNodeState(raw)
+	forgetVarCopyNames(raw)
 	// Drop panics stashed by plugin free callbacks: the raw pointer may be
 	// reused by a later SCIPcreate, which would otherwise rethrow them.
 	if ps := takePanics(s.raw); len(ps) > 0 && firstErr == nil {
@@ -420,6 +421,7 @@ func (s *Scip) createProb(name string) error {
 	defer freeCString(cn)
 	err := retcodeError(C.SCIPcreateProbBasic(s.raw, cn))
 	if err == nil {
+		forgetVarCopyNames(s.raw)
 		err = retcodeError(C.scipgo_watchProblem(s.raw)) // told when this problem is freed
 	}
 	return err
@@ -440,6 +442,7 @@ func (s *Scip) readProb(filename string) error {
 	// the problem stage was reached, so that free() releases a balanced
 	// number of references (mirrors russcip issue #281).
 	if C.SCIPgetStage(s.raw) == C.SCIP_STAGE_PROBLEM {
+		forgetVarCopyNames(s.raw)
 		if err := retcodeError(C.scipgo_watchProblem(s.raw)); err != nil && rc == C.SCIP_OKAY {
 			return err
 		}
@@ -483,6 +486,50 @@ func (s *Scip) findCons(name string) *C.SCIP_CONS {
 	cn := cString(name)
 	defer freeCString(cn)
 	return C.SCIPfindCons(s.raw, cn)
+}
+
+func (s *Scip) findVar(name string) *C.SCIP_VAR {
+	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	cn := cString(name)
+	defer freeCString(cn)
+	return C.SCIPfindVar(s.raw, cn)
+}
+
+func (s *Scip) varName(v *C.SCIP_VAR) string {
+	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	return goString(C.SCIPvarGetName(v))
+}
+
+func (s *Scip) transformedVar(v *C.SCIP_VAR) (*C.SCIP_VAR, error) {
+	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	var trans *C.SCIP_VAR
+	if err := retcodeError(C.SCIPgetTransformedVar(s.raw, v, &trans)); err != nil {
+		return nil, err
+	}
+	return trans, nil
+}
+
+// duplicateVarName returns a variable name that appears more than once in
+// the original or transformed problem, or "" if every name is unique.
+// SCIPfindVar returns one match silently when names collide, so VarCopyOf
+// refuses the lookup in that case.
+func (s *Scip) duplicateVarName() string {
+	defer runtime.KeepAlive(s.root()) // pin the strong instance, not a weak wrapper, until the C call returns
+	seen := make(map[string]struct{})
+	scan := func(vars **C.SCIP_VAR, n int) string {
+		for i := 0; i < n; i++ {
+			name := goString(C.SCIPvarGetName(cVarAt(vars, i)))
+			if _, ok := seen[name]; ok {
+				return name
+			}
+			seen[name] = struct{}{}
+		}
+		return ""
+	}
+	if dup := scan(C.SCIPgetOrigVars(s.raw), int(C.SCIPgetNOrigVars(s.raw))); dup != "" {
+		return dup
+	}
+	return scan(C.SCIPgetVars(s.raw), int(C.SCIPgetNVars(s.raw)))
 }
 
 func (s *Scip) findHeur(name string) *C.SCIP_HEUR {
@@ -1520,6 +1567,7 @@ func (s *Scip) freeTransform() error {
 	relErr := releaseRowsOfOwner(s.raw)
 	err := retcodeError(C.SCIPfreeTransform(s.raw))
 	if err == nil {
+		forgetVarCopyNames(s.raw)
 		s.root().transGen++ // every transformed handle is now dead
 		// ... and stronger than any tombstone: purge them so the map does
 		// not grow one entry per released row address over the process
